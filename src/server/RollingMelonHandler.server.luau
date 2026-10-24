@@ -1,13 +1,12 @@
 -- RollingMelonHandler: player turns into a giant rolling watermelon.
 -- Gaining speed over time, steering gets harder the faster it goes.
--- On hitting someone:
+-- On hitting someone or jumping:
 --   * Splashes red melon chunks & seeds everywhere.
 --   * Bounces the victim high into the air based on impact speed.
---   * Deals heavy speed-scaling damage.
+--   * Deals heavy speed-scaling damage ($20 -> $65).
 --   * Caster is bounced up and back with a CONSTANT jump (fixed height/recoil, not changing with speed).
 
 local RS = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
@@ -38,10 +37,11 @@ end
 local COOLDOWN = 9
 local MIN_DAMAGE = 20
 local MAX_DAMAGE = 65
-local MIN_SPEED = 25
-local MAX_SPEED = 80
+local MIN_SPEED = 28
+local MAX_SPEED = 78
 local CONSTANT_BOUNCE_HEIGHT = 32
-local CONSTANT_BOUNCE_BACK = 22
+local CONSTANT_BOUNCE_BACK = 20
+local SPLASH_DAMAGE_RADIUS = 7.5
 
 local MELON_DARK_GREEN = Color3.fromRGB(45, 125, 45)
 local MELON_STRIPE_GREEN = Color3.fromRGB(115, 210, 85)
@@ -58,17 +58,44 @@ local function isAlly(a, b)
 end
 
 -- =====================
+-- CHARACTER VISIBILITY
+-- =====================
+local function setCharacterVisible(char, isVisible, store)
+	if not char then return end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			if not isVisible then
+				if store[d] == nil then store[d] = d.Transparency end
+				d.Transparency = 1
+			elseif store[d] ~= nil then
+				d.Transparency = store[d]
+			end
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			if not isVisible then
+				if store[d] == nil then store[d] = d.Transparency end
+				d.Transparency = 1
+			elseif store[d] ~= nil then
+				d.Transparency = store[d]
+			end
+		end
+	end
+	if isVisible then
+		table.clear(store)
+	end
+end
+
+-- =====================
 -- WATERMELON BALL MODEL
 -- =====================
-local function createWatermelonModel(player, root)
+local function createWatermelonModel(player, char, root)
 	local melon = Instance.new("Model")
-	melon.Name = "RollingMelon_" .. player.Name
+	melon.Name = "RollingMelonVisual"
 
 	-- Main sphere
 	local core = Instance.new("Part")
 	core.Name = "MelonBall"
 	core.Shape = Enum.PartType.Ball
-	core.Size = Vector3.new(5.8, 5.8, 5.8)
+	core.Size = Vector3.new(6.0, 6.0, 6.0)
 	core.Color = MELON_DARK_GREEN
 	core.Material = Enum.Material.SmoothPlastic
 	core.CanCollide = false
@@ -85,7 +112,7 @@ local function createWatermelonModel(player, root)
 		local stripe = Instance.new("Part")
 		stripe.Name = "Stripe_" .. i
 		stripe.Shape = Enum.PartType.Cylinder
-		stripe.Size = Vector3.new(5.85, 0.45, 0.45)
+		stripe.Size = Vector3.new(6.05, 0.45, 0.45)
 		stripe.Color = MELON_STRIPE_GREEN
 		stripe.Material = Enum.Material.SmoothPlastic
 		stripe.CanCollide = false
@@ -101,41 +128,27 @@ local function createWatermelonModel(player, root)
 		sw.Parent = stripe
 	end
 
+	-- Motor6D joint between HumanoidRootPart and MelonBall so client can roll it locally
+	local joint = Instance.new("Motor6D")
+	joint.Name = "MelonRollJoint"
+	joint.Part0 = root
+	joint.Part1 = core
+	joint.C0 = CFrame.new(0, 0, 0)
+	joint.C1 = CFrame.new(0, 0, 0)
+	joint.Parent = core
+
 	-- Rolling rumble sound
 	local rumble = Instance.new("Sound")
 	rumble.Name = "RollingSound"
-	rumble.SoundId = "rbxassetid://9114223170" -- rolling rumble
+	rumble.SoundId = "rbxassetid://9114223170"
 	rumble.Looped = true
 	rumble.Volume = 0.8
-	rumble.Pitch = 0.75
+	rumble.Pitch = 0.85
 	rumble.Parent = core
 	rumble:Play()
 
-	melon.Parent = workspace
-	return melon, core
-end
-
-local function setCharacterVisible(char, isVisible, store)
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
-			if not isVisible then
-				if store[d] == nil then store[d] = d.Transparency end
-				d.Transparency = 1
-			elseif store[d] ~= nil then
-				d.Transparency = store[d]
-			end
-		elseif d:IsA("Decal") then
-			if not isVisible then
-				if store[d] == nil then store[d] = d.Transparency end
-				d.Transparency = 1
-			elseif store[d] ~= nil then
-				d.Transparency = store[d]
-			end
-		end
-	end
-	if isVisible then
-		table.clear(store)
-	end
+	melon.Parent = char
+	return melon, core, joint
 end
 
 -- =====================
@@ -144,24 +157,25 @@ end
 local function spawnMelonSplash(pos, speedRatio)
 	-- Splash sound
 	local sound = Instance.new("Sound")
-	sound.SoundId = "rbxassetid://138084128" -- heavy splash/splat
-	sound.Volume = 1.3
-	sound.Pitch = 1.05 - speedRatio * 0.2
+	sound.SoundId = "rbxassetid://138084128" -- heavy watermelon splat
+	sound.Volume = 1.4
+	sound.Pitch = 1.05 - speedRatio * 0.15
 	local soundPart = Instance.new("Part")
 	soundPart.Position = pos
 	soundPart.Transparency = 1
 	soundPart.Anchored = true
 	soundPart.CanCollide = false
+	soundPart.CanQuery = false
 	soundPart.Parent = workspace
 	sound.Parent = soundPart
 	sound:Play()
 	Debris:AddItem(soundPart, 2)
 
 	-- Red watermelon chunks flying out
-	local chunkCount = math.floor(12 + speedRatio * 14)
+	local chunkCount = math.floor(14 + speedRatio * 16)
 	for i = 1, chunkCount do
 		local chunk = Instance.new("Part")
-		local s = math.random(25, 60) * 0.01 * (0.8 + speedRatio * 0.6)
+		local s = math.random(30, 65) * 0.01 * (0.85 + speedRatio * 0.6)
 		chunk.Size = Vector3.new(s, s, s)
 		chunk.Shape = Enum.PartType.Ball
 		if i % 3 == 0 then
@@ -174,13 +188,14 @@ local function spawnMelonSplash(pos, speedRatio)
 		end
 		chunk.Material = Enum.Material.SmoothPlastic
 		chunk.CFrame = CFrame.new(pos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, math.random() * math.pi)
-		local spread = 20 + speedRatio * 35
-		chunk.AssemblyLinearVelocity = Vector3.new(math.random(-spread, spread), math.random(12, 38), math.random(-spread, spread))
+		local spread = 22 + speedRatio * 38
+		chunk.AssemblyLinearVelocity = Vector3.new(math.random(-spread, spread), math.random(14, 40), math.random(-spread, spread))
 		chunk.CanCollide = false
 		chunk.CanQuery = false
+		chunk.CanTouch = false
 		chunk.Parent = workspace
-		Debris:AddItem(chunk, 1.2)
-		TweenService:Create(chunk, TweenInfo.new(1.2), {Transparency = 1, Size = Vector3.new(0.05, 0.05, 0.05)}):Play()
+		Debris:AddItem(chunk, 1.3)
+		TweenService:Create(chunk, TweenInfo.new(1.3), {Transparency = 1, Size = Vector3.new(0.05, 0.05, 0.05)}):Play()
 	end
 
 	-- Red ground splat
@@ -197,9 +212,10 @@ local function spawnMelonSplash(pos, speedRatio)
 		splat.Transparency = 0.2
 		splat.Anchored = true
 		splat.CanCollide = false
+		splat.CanQuery = false
 		splat.CFrame = CFrame.new(ground.Position + Vector3.new(0, 0.06, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		splat.Parent = workspace
-		local splatSize = 6 + speedRatio * 8
+		local splatSize = 6.5 + speedRatio * 8.5
 		TweenService:Create(splat, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = Vector3.new(0.1, splatSize, splatSize)
 		}):Play()
@@ -214,25 +230,43 @@ end
 local function applyCasterReboundJump(casterRoot, rollDir)
 	local flatDir = Vector3.new(rollDir.X, 0, rollDir.Z)
 	if flatDir.Magnitude < 0.1 then
+		flatDir = casterRoot.CFrame.LookVector
+		flatDir = Vector3.new(flatDir.X, 0, flatDir.Z)
+	end
+	if flatDir.Magnitude < 0.1 then
 		flatDir = Vector3.new(0, 0, 1)
 	else
 		flatDir = flatDir.Unit
 	end
 
-	-- Clear old forces
+	-- Clear old velocity movers on caster
 	for _, child in ipairs(casterRoot:GetChildren()) do
-		if child:IsA("BodyVelocity") or child:IsA("BodyForce") then
+		if child.Name == "MelonVelocity" or child.Name == "MelonReboundJump" or child:IsA("BodyVelocity") then
 			child:Destroy()
 		end
 	end
 
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "MelonReboundJump"
-	-- Constant jump up & back
 	bv.Velocity = (-flatDir * CONSTANT_BOUNCE_BACK) + Vector3.new(0, CONSTANT_BOUNCE_HEIGHT, 0)
 	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 	bv.Parent = casterRoot
-	Debris:AddItem(bv, 0.22)
+	Debris:AddItem(bv, 0.24)
+end
+
+-- Clean up a player's active roll session completely
+local function cleanupSession(player)
+	local session = activeRolls[player]
+	if not session then return end
+	activeRolls[player] = nil
+
+	local char = player.Character
+	if session.melonModel and session.melonModel.Parent then
+		session.melonModel:Destroy()
+	end
+	if char then
+		setCharacterVisible(char, true, session.origTrans)
+	end
 end
 
 -- =====================
@@ -249,52 +283,31 @@ RollingMelonStart.OnServerEvent:Connect(function(player)
 
 	lastUsed[player] = now
 
-	-- Clean up old roll if any
-	if activeRolls[player] then
-		if activeRolls[player].melonModel then activeRolls[player].melonModel:Destroy() end
-		setCharacterVisible(char, true, activeRolls[player].origTrans)
-		activeRolls[player] = nil
-	end
+	-- Clean up any existing session
+	cleanupSession(player)
 
 	local store = {}
 	setCharacterVisible(char, false, store)
-	local melonModel, melonCore = createWatermelonModel(player, root)
+	local melonModel, melonCore, melonJoint = createWatermelonModel(player, char, root)
 
 	activeRolls[player] = {
 		melonModel = melonModel,
 		melonCore = melonCore,
+		melonJoint = melonJoint,
 		origTrans = store,
 		startTime = now,
 	}
-
-	-- Keep melon centered on root part
-	local alignConn
-	alignConn = RunService.Heartbeat:Connect(function()
-		local cur = activeRolls[player]
-		if not cur or not char or not root or not root.Parent or not melonModel.Parent then
-			if alignConn then alignConn:Disconnect() end
-			return
-		end
-		melonCore.CFrame = root.CFrame
-	end)
 end)
 
 RollingMelonHit.OnServerEvent:Connect(function(player, impactPos, hitModel, currentSpeed, rollDir)
 	local session = activeRolls[player]
 	if not session then return end
-	activeRolls[player] = nil
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-	-- Clean up melon visual & restore character
-	if session.melonModel and session.melonModel.Parent then
-		session.melonModel:Destroy()
-	end
-	if char then
-		setCharacterVisible(char, true, session.origTrans)
-	end
+	cleanupSession(player)
 
 	currentSpeed = math.clamp(tonumber(currentSpeed) or MIN_SPEED, MIN_SPEED, MAX_SPEED)
 	local speedRatio = math.clamp((currentSpeed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED), 0, 1)
@@ -306,35 +319,65 @@ RollingMelonHit.OnServerEvent:Connect(function(player, impactPos, hitModel, curr
 		impactPos = root and root.Position or Vector3.zero
 	end
 
-	-- Spawn juicy red splash
+	-- Spawn juicy red splash VFX
 	spawnMelonSplash(impactPos, speedRatio)
 
-	-- If an enemy was hit, damage them & launch them into the air scaling with speed
+	-- Multi-target splash detection: hit hitModel AND any nearby humanoids in SPLASH_DAMAGE_RADIUS
+	local affectedModels = {}
 	if hitModel and hitModel:IsA("Model") and hitModel ~= char then
-		local enemyHum = hitModel:FindFirstChildOfClass("Humanoid")
-		local enemyRoot = hitModel:FindFirstChild("HumanoidRootPart")
+		affectedModels[hitModel] = true
+	end
+
+	-- Scan workspace for all characters within splash radius
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if obj:IsA("Model") and obj ~= char and not affectedModels[obj] then
+			local eHum = obj:FindFirstChildOfClass("Humanoid")
+			local eRoot = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso")
+			if eHum and eRoot and eHum.Health > 0 then
+				local dist = (eRoot.Position - impactPos).Magnitude
+				if dist <= SPLASH_DAMAGE_RADIUS then
+					affectedModels[obj] = true
+				end
+			end
+		end
+	end
+
+	local damage = math.floor(MIN_DAMAGE + speedRatio * (MAX_DAMAGE - MIN_DAMAGE))
+	local launchForce = 52 + speedRatio * 86
+
+	for targetModel, _ in pairs(affectedModels) do
+		local enemyHum = targetModel:FindFirstChildOfClass("Humanoid")
+		local enemyRoot = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("Torso")
 		if enemyHum and enemyRoot and enemyHum.Health > 0 then
-			local enemyPlayer = Players:GetPlayerFromCharacter(hitModel)
+			local enemyPlayer = Players:GetPlayerFromCharacter(targetModel)
 			if not (enemyPlayer and isAlly(player, enemyPlayer)) then
-				-- Damage scales with speed
-				local damage = math.floor(MIN_DAMAGE + speedRatio * (MAX_DAMAGE - MIN_DAMAGE))
+				-- Apply speed-scaling damage
 				enemyHum:TakeDamage(damage)
 
-				-- Launch victim high into the air based on speed
-				local launchForce = 50 + speedRatio * 85
+				-- Clear old knockbacks on victim
+				for _, c in ipairs(enemyRoot:GetChildren()) do
+					if c:IsA("BodyVelocity") then c:Destroy() end
+				end
+
+				-- Launch victim high into the air based on impact speed
 				local flatToVictim = (enemyRoot.Position - impactPos)
 				local flatDir = Vector3.new(flatToVictim.X, 0, flatToVictim.Z)
 				if flatDir.Magnitude < 0.1 then
 					flatDir = Vector3.new(rollDir.X, 0, rollDir.Z)
 				end
-				flatDir = flatDir.Unit
+				if flatDir.Magnitude < 0.1 then
+					flatDir = Vector3.new(0, 0, -1)
+				else
+					flatDir = flatDir.Unit
+				end
 
-				local kbDir = (flatDir * 0.6 + Vector3.new(0, 1.25, 0)).Unit
+				local kbDir = (flatDir * 0.55 + Vector3.new(0, 1.35, 0)).Unit
 				local bv = Instance.new("BodyVelocity")
+				bv.Name = "MelonVictimLaunch"
 				bv.Velocity = kbDir * launchForce
 				bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 				bv.Parent = enemyRoot
-				Debris:AddItem(bv, 0.25)
+				Debris:AddItem(bv, 0.28)
 			end
 		end
 	end
@@ -345,30 +388,29 @@ RollingMelonHit.OnServerEvent:Connect(function(player, impactPos, hitModel, curr
 	end
 end)
 
-RollingMelonStop.OnServerEvent:Connect(function(player, rollDir)
+RollingMelonStop.OnServerEvent:Connect(function(player, rollDir, isJump)
 	local session = activeRolls[player]
 	if not session then return end
-	activeRolls[player] = nil
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if session.melonModel and session.melonModel.Parent then
-		session.melonModel:Destroy()
-	end
-	if char then
-		setCharacterVisible(char, true, session.origTrans)
-	end
 
-	if root and typeof(rollDir) == "Vector3" then
+	cleanupSession(player)
+
+	if root then
+		if typeof(rollDir) ~= "Vector3" or rollDir.Magnitude < 0.1 then
+			rollDir = root.CFrame.LookVector
+		end
+		-- Rebound jump on stop / jump exit
 		applyCasterReboundJump(root, rollDir)
+		if isJump then
+			spawnMelonSplash(root.Position, 0.2)
+		end
 	end
 end)
 
 Players.PlayerRemoving:Connect(function(p)
-	if activeRolls[p] then
-		if activeRolls[p].melonModel then activeRolls[p].melonModel:Destroy() end
-		activeRolls[p] = nil
-	end
+	cleanupSession(p)
 	lastUsed[p] = nil
 end)
 
