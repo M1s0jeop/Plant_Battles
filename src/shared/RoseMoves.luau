@@ -806,4 +806,5 @@ function M.facing(char) -- where he wants to strike: at what the mouse points at
 	local d = (mouse.aim(char) - root.Position) * FLAT
 	return d.Magnitude > 2.5 and d.Unit or flat(root.CFrame.LookVector)
 end
+M.bits = { newRose = newRose, drawRose = drawRose, Fresh = Fresh } -- for AbilityExhibits
 return M

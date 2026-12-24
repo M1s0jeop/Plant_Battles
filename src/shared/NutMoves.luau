@@ -141,6 +141,7 @@ local function drawNut(N, cf, size, open) -- open: how far the halves lean apart
 	V.put(N.b, cf * down * A(0, 0, open) * up * A(0, pi, 0), size)
 	if N.core then V.put(N.core, cf * C(0, -size.Y * 0.03, 0), size * 0.8) end
 end
+M.bits = { newNut = newNut, drawNut = drawNut, Fresh = Fresh, Gold = Gold } -- for AbilityExhibits
 local function killNut(N)
 	N.a.p:Destroy() N.b.p:Destroy()
 	if N.core then N.core.p:Destroy() end

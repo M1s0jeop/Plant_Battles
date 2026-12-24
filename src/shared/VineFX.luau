@@ -50,6 +50,7 @@ local function piece(name, color, look)
 	p.Size = TINY
 	p.CFrame = CFrame.new(0, -400, 0)
 	p.Parent = folder
+	if V.track then table.insert(V.track, p) end -- the skin hall collects what it makes
 	return { p = p, size = src.Size, off = src:GetAttribute("Offset") or Vector3.zero, s = V3(0, 0, 0), color = p.Color }
 end
 V.piece = piece

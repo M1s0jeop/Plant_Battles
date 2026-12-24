@@ -136,6 +136,7 @@ local function drawFace(F, cf, apart, size, open, t)
 		end
 	end
 end
+M.bits = { newShroom = newShroom, drawShroom = drawShroom, newFace = newFace, drawFace = drawFace, Fresh = Fresh } -- for AbilityExhibits
 local function killFace(F) for i = 1, 2 do F.eyes[i].p:Destroy() F.lids[i].p:Destroy() end end
 
 ------------------------------------------------------------ 1. MUSHROOM CLOUD: a fairy ring shoots up and breathes spores

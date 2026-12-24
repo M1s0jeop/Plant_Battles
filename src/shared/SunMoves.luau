@@ -1057,4 +1057,5 @@ function M.dazed(model, seconds)
 	end)
 end
 M.live, M.turning = live, turning
+M.bits = { newFlower = newFlower, Sun = Sun } -- for AbilityExhibits
 return M

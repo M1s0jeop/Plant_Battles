@@ -88,7 +88,7 @@ local function getCenterRay()
 end
 
 RunService.RenderStepped:Connect(function()
-    if crossGui then crossGui.Enabled = not player:GetAttribute("InScene") end -- not over a boss film
+    if crossGui then crossGui.Enabled = not player:GetAttribute("InScene") and not player:GetAttribute("InHall") end -- not over a boss film or in the skin hall
 
     local ray = getCenterRay()
     local rp = RaycastParams.new()

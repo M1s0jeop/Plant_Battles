@@ -264,6 +264,7 @@ end
 
 ------------------------------------------------------------ 2. KIWI ORBIT
 local orbits = {}
+M.bits = { Kiwi = Kiwi } -- for AbilityExhibits
 local function opened(look) -- a kiwi cut in the middle: two halves with a slice between them, so you see at once what it is
 	local K = { a = V.piece("kwHalf", look.tint), b = V.piece("kwHalf", look.tint), s = V.piece("kwSlice", look.tint) }
 	function K.put(cf, size, gap) -- size: Vector3, gap: how far it stands open
@@ -276,6 +277,7 @@ local function opened(look) -- a kiwi cut in the middle: two halves with a slice
 	function K.kill() for _, q in ipairs({ K.a, K.b, K.s }) do q.p:Destroy() end end
 	return K
 end
+M.bits.opened = opened
 function M.loft(char) -- your own arms start with the key
 	startedAt.orbit = os.clock()
 	V.pose(char, LOFT)

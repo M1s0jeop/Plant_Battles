@@ -870,4 +870,5 @@ function M.slip(id, model, dir, pos) -- somebody stepped on it
 		end
 	end, function() for _, q in ipairs(stars) do q.p:Destroy() end end)
 end
+M.bits = { newPeel = newPeel, Ripe = Ripe } -- for AbilityExhibits
 return M

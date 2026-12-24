@@ -552,4 +552,5 @@ function M.pop(id, pos, n, model, shield, shadow)
 		if not shield then plant.flinch(model) end
 	else stain(pos, n, look.juice, 0.95 + rand() * 0.4, 1.7) end
 end
+M.bits = { newTomato = newTomato, drawTomato = drawTomato, place = place, Fresh = Fresh } -- for AbilityExhibits
 return M

@@ -1,5 +1,6 @@
 -- PlantSkins: every look a plant can wear. A skin changes the plant in your garden and all three of its abilities, never the rules.
 -- What you own and wear is saved by QuestService (next to the nectar) and changed by SkinHandler. The look you wear is a player attribute that everybody can read.
+-- scene: the place in ShowScenes behind it in the skin hall; several skins can share one, without it it is the garden.
 -- A new skin needs: a line here, a look in VineFX (V.Look[id]) that the plant's *Moves module understands, and stages in PlantVisuals.
 local Players = game:GetService("Players")
 local rgb = Color3.fromRGB
@@ -7,10 +8,10 @@ local M = {}
 
 M.Skins = {
 	["Vine Plant"] = {
-		{ id = "Christmas", name = "Candy Cane Vine", price = 150, line = "Candy canes, fir garlands and fairy lights.", face = rgb(226, 48, 60), lip = rgb(150, 18, 40) },
+		{ id = "Christmas", scene = "Christmas", name = "Candy Cane Vine", price = 150, line = "Candy canes, fir garlands and fairy lights.", face = rgb(226, 48, 60), lip = rgb(150, 18, 40) },
 	},
 	["Coconut Palm"] = {
-		{ id = "Christmas", name = "Jolly Palm", price = 300, line = "Bauble fists, a snowman shield and a sleigh cannon.", face = rgb(226, 48, 60), lip = rgb(150, 18, 40) },
+		{ id = "Christmas", scene = "Christmas", name = "Jolly Palm", price = 300, line = "Bauble fists, a snowman shield and a sleigh cannon.", face = rgb(226, 48, 60), lip = rgb(150, 18, 40) },
 	},
 }
 function M.find(plant, id)

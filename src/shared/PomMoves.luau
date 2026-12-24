@@ -73,6 +73,7 @@ local FLINCH = { dur = 0.26, keys = {
 	{ 0.05, { Waist = { 22, 24, 0 }, Neck = { 20, 0, 0 }, RightShoulder = { 20, 0, 50 }, LeftShoulder = { 20, 0, -40 } }, true },
 	{ 0.26, REST },
 } }
+M.Ruby = Ruby
 M.Pose = { TOSS = TOSS, SUMMON = SUMMON, VOLLEY = VOLLEY, YANK = YANK, ARRIVE = ARRIVE }
 local acted = setmetatable({}, { __mode = "k" })
 function M.act(char, def, extra) -- your own pose starts with the key; when the server announces it a moment later it is not started again

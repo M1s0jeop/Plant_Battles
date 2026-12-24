@@ -1305,5 +1305,5 @@ function M.snap(id, wait) -- closes after that many seconds
 	P.snap = { at = P.t, wait = wait }
 end
 M.live, M.pools, M.sentries = live, pools, sentries
-M.bits = { curve = curve, ease = ease, once = once, hush = hush, drops = drops, puff = puff, shout = shout, flinch = flinch, hide = hide, show = show, camOut = camOut, camBack = camBack, stepLegs = stepLegs, POP = POP, newDoll = newDoll } -- also used by SunMoves, OnionMoves and MelonMoves
+M.bits = { curve = curve, ease = ease, once = once, hush = hush, drops = drops, puff = puff, shout = shout, flinch = flinch, hide = hide, show = show, camOut = camOut, camBack = camBack, stepLegs = stepLegs, POP = POP, newDoll = newDoll, newTrap = newTrap, Green = Green } -- also used by SunMoves, OnionMoves, MelonMoves and AbilityExhibits
 return M

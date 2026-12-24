@@ -639,7 +639,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local id = currentWeather and currentWeather.id or "Clear"
 	local now = os.clock()
 
-	if id ~= "Clear" and id ~= "SunshowerRain" and camera and not game.Players.LocalPlayer:GetAttribute("InScene") then
+	if id ~= "Clear" and id ~= "SunshowerRain" and camera and not game.Players.LocalPlayer:GetAttribute("InScene") and not game.Players.LocalPlayer:GetAttribute("InHall") then
 		local cf = camera.CFrame
 		local fwdFlat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
 		if fwdFlat.Magnitude < 0.05 then fwdFlat = Vector3.new(0, 0, -1) else fwdFlat = fwdFlat.Unit end

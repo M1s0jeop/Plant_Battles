@@ -1,5 +1,6 @@
--- SkinClient: the SKINS window (which look a plant wears: a turning plant on the left, the looks on the right), the nectar that flies into
--- the bar on the left when you earn some, and the fairy lights on the Christmas plants. The rules are in SkinHandler, the skins in PlantSkins.
+-- SkinClient: the skin hall (every plant and its three abilities on a turntable you drag, the looks to try, buy and wear), the nectar that flies into
+-- the bar on the left when you earn some, and the fairy lights on the Christmas plants. The rules are in SkinHandler, the skins in PlantSkins,
+-- the turntable in Showcase, the places in ShowScenes, the models of the abilities in AbilityExhibits.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -10,6 +11,9 @@ local Tags = game:GetService("CollectionService")
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local Skins = require(RS:WaitForChild("PlantSkins"))
 local PlantVisuals = require(RS:WaitForChild("PlantVisuals"))
+local Prog = require(RS:WaitForChild("PlantProgression"))
+local Showcase = require(RS:WaitForChild("Showcase"))
+local Exhibits = require(RS:WaitForChild("AbilityExhibits"))
 local P, rgb = UI.Palette, Color3.fromRGB
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
@@ -67,72 +71,112 @@ local function pop(ob, from, t)
 end
 local function jar() return player:GetAttribute("NectarJar") or 0 end
 
------------------------------------------------------------- the window
+------------------------------------------------------------ the hall: buttons around the turntable
 local win = Instance.new("ScreenGui")
-win.Name, win.ResetOnSpawn, win.IgnoreGuiInset, win.DisplayOrder, win.Enabled = "SkinWindow", false, true, 46, false
+win.Name, win.ResetOnSpawn, win.IgnoreGuiInset, win.DisplayOrder, win.Enabled = "SkinHall", false, true, 46, false
 win.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 win.Parent = pg
-local dim = Instance.new("TextButton", win)
-dim.Size, dim.BackgroundColor3, dim.BackgroundTransparency, dim.BorderSizePixel, dim.AutoButtonColor, dim.Text = UDim2.fromScale(1, 1), rgb(10, 16, 13), 0.45, 0, false, ""
-local modal = UI.makeModalWindow(dim, { name = "SkinModal", title = "SKINS", headerIcon = UI.Icons.skins, width = 700, height = 500, position = UDim2.fromScale(0.5, 0.5), headerFaceColor = FACE, headerLipColor = LIP, theme = "cream", maxScaleHeightMargin = 56, zIndex = 1 })
-local shield = Instance.new("TextButton", modal.outer) -- clicks on the paper do not close it
-shield.Size, shield.BackgroundTransparency, shield.Text, shield.ZIndex, shield.AutoButtonColor = UDim2.fromScale(1, 1), 1, "", 1, false
-local page = holder(modal.body, UDim2.new(1, -36, 1, -58), UDim2.fromOffset(18, 48))
-page.ZIndex = 5
+local pad = Instance.new("TextButton", win) -- the whole screen: drag it
+pad.Name, pad.Size, pad.BackgroundTransparency, pad.Text, pad.AutoButtonColor, pad.Modal, pad.Selectable = "Pad", UDim2.fromScale(1, 1), 1, "", false, true, false
 
-local strip = Instance.new("ScrollingFrame", page) -- your plants
-strip.Size, strip.BackgroundTransparency, strip.BorderSizePixel = UDim2.new(1, 0, 0, 84), 1, 0
-strip.ScrollBarThickness, strip.ScrollingDirection = 5, Enum.ScrollingDirection.X
-strip.CanvasSize, strip.AutomaticCanvasSize = UDim2.new(), Enum.AutomaticSize.X
-strip.ScrollBarImageColor3 = SOFT
-local row = Instance.new("UIListLayout", strip)
-row.FillDirection, row.Padding, row.VerticalAlignment, row.SortOrder = Enum.FillDirection.Horizontal, UDim.new(0, 9), Enum.VerticalAlignment.Center, Enum.SortOrder.LayoutOrder
+local groups = {} -- the four sides of the screen: they slide in, and get smaller on small screens
+local function group(name, size, anchor, rest, away)
+	local f = holder(win, size, away, anchor)
+	f.Name = name
+	local s = Instance.new("UIScale", f)
+	groups[#groups + 1] = { f = f, s = s, rest = rest, away = away }
+	return f
+end
+local LEFT_W, RIGHT_W, BOTTOM_H, TOP_H = 158, 306, 178, 78
+local left = group("Plants", UDim2.new(0, LEFT_W, 1, 0), Vector2.new(0, 0), UDim2.new(), UDim2.fromOffset(-240, 0))
+local right = group("Looks", UDim2.new(0, RIGHT_W, 1, 0), Vector2.new(1, 0), UDim2.fromScale(1, 0), UDim2.new(1, 380, 0, 0))
+local bottom = group("Things", UDim2.fromOffset(560, BOTTOM_H), Vector2.new(0.5, 1), UDim2.fromScale(0.5, 1), UDim2.new(0.5, 0, 1, 230))
+local top = group("Name", UDim2.fromOffset(520, TOP_H), Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0), UDim2.new(0.5, 0, 0, -120))
+
+local sign, signFace = plate(left, UDim2.fromOffset(142, 46), UDim2.fromOffset(12, 12), FACE, LIP, 13)
+UI.addGloss(signFace, 0.44, 0.65, 13)
+icon(signFace, UI.Icons.skins, 46, UDim2.new(0, 24, 0.5, -1)).Rotation = -8
+text(signFace, "SKINS", UDim2.new(1, -50, 1, 0), UDim2.fromOffset(46, 0), 23, P.White, 2.4, LEFT)
+local shelfShell, shelf = plate(left, UDim2.fromOffset(142, 483), UDim2.fromOffset(12, 70), PANEL, rgb(206, 184, 150), 15)
+local strip = Instance.new("ScrollingFrame", shelf) -- all plants
+strip.Size, strip.Position, strip.BackgroundTransparency, strip.BorderSizePixel = UDim2.new(1, 0, 1, -8), UDim2.fromOffset(0, 4), 1, 0
+strip.ScrollBarThickness, strip.ScrollingDirection, strip.ScrollBarImageColor3 = 4, Enum.ScrollingDirection.Y, SOFT
+strip.CanvasSize, strip.AutomaticCanvasSize = UDim2.new(), Enum.AutomaticSize.Y
+local grid = Instance.new("UIGridLayout", strip)
+grid.CellSize, grid.CellPadding, grid.SortOrder, grid.HorizontalAlignment = UDim2.fromOffset(58, 58), UDim2.fromOffset(8, 8), Enum.SortOrder.LayoutOrder, Enum.HorizontalAlignment.Center
 local edge = Instance.new("UIPadding", strip)
-edge.PaddingLeft, edge.PaddingRight, edge.PaddingBottom = UDim.new(0, 5), UDim.new(0, 5), UDim.new(0, 4)
+edge.PaddingTop, edge.PaddingBottom = UDim.new(0, 5), UDim.new(0, 6)
 
-local stageShell, stage = plate(page, UDim2.new(0, 262, 1, -96), UDim2.fromOffset(2, 92), rgb(126, 204, 246), rgb(56, 124, 178), 16)
-local hill = box(stage, UDim2.new(1, 0, 0.32, 0), UDim2.fromScale(0, 0.68), rgb(120, 200, 104), 16)
-local vp = Instance.new("ViewportFrame")
-vp.Size, vp.BackgroundTransparency, vp.Ambient, vp.LightColor, vp.LightDirection, vp.ZIndex = UDim2.fromScale(1, 1), 1, rgb(176, 176, 186), rgb(255, 250, 238), Vector3.new(-0.5, -1, -0.7), 4
-vp.Parent = stage
-local cam = Instance.new("Camera", vp)
-cam.FieldOfView = 30
-vp.CurrentCamera = cam
-local nameTag = text(stage, "", UDim2.new(1, -16, 0, 26), UDim2.fromOffset(8, 8), 21, P.White, 2.4)
-nameTag.ZIndex = 8
-local list = holder(page, UDim2.new(1, -284, 1, -148), UDim2.fromOffset(280, 92))
+local nameTag = text(top, "", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 12), 33, P.White, 3)
+local subTag = text(top, "", UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 50), 17, rgb(255, 236, 190), 2.2)
+
+local shut = UI.makeButton({ name = "Close", parent = right, size = UDim2.fromOffset(46, 46), anchorPoint = Vector2.new(1, 0), position = UDim2.new(1, -14, 0, 12), text = "X", textSize = 23, maxTextSize = 23, faceColor = P.CrimsonFace, lipColor = P.CrimsonLip, cornerRadius = 12, lipHeight = 4 })
+local chipShell, chip = plate(right, UDim2.fromOffset(124, 44), UDim2.new(1, -72, 0, 13), HONEY, HONEY2, 13, Vector2.new(1, 0))
+icon(chip, UI.Icons.nectar, 50, UDim2.new(0, 21, 0.5, -3))
+local chipText = text(chip, "0", UDim2.new(1, -52, 1, 0), UDim2.fromOffset(48, 0), 21, P.White, 2.2, LEFT)
+local list = holder(right, UDim2.new(1, -28, 1, -100), UDim2.new(0, 14, 0, 76))
+list.Name, strip.Name = "List", "Shelf"
 local column = Instance.new("UIListLayout", list)
-column.Padding, column.SortOrder = UDim.new(0, 12), Enum.SortOrder.LayoutOrder
-local purse = holder(page, UDim2.new(1, -284, 0, 44), UDim2.new(0, 280, 1, -46))
-local chip = box(purse, UDim2.fromOffset(112, 38), UDim2.new(0, 2, 0.5, 0), HONEY, 12, Vector2.new(0, 0.5))
-UI.addStroke(chip, 2.6, P.Ink)
-icon(chip, UI.Icons.nectar, 48, UDim2.new(0, 20, 0.5, -3))
-local chipText = text(chip, "0", UDim2.new(1, -46, 1, 0), UDim2.fromOffset(44, 0), 20, P.White, 2.2, LEFT)
-text(purse, "Quests, monsters and growing plants give nectar", UDim2.new(1, -128, 1, 0), UDim2.fromOffset(124, 0), 14, SOFT, nil, LEFT)
+column.Padding, column.SortOrder, column.VerticalAlignment = UDim.new(0, 12), Enum.SortOrder.LayoutOrder, Enum.VerticalAlignment.Center
+
+local infoShell, info = plate(bottom, UDim2.fromOffset(520, 60), UDim2.new(0.5, 0, 0, 2), PANEL, rgb(206, 184, 150), 15, Vector2.new(0.5, 0))
+local infoName = text(info, "", UDim2.new(1, -28, 0, 24), UDim2.fromOffset(16, 5), 19, DARK, nil, LEFT)
+local infoLine = text(info, "", UDim2.new(1, -28, 0, 18), UDim2.fromOffset(16, 29), 14, SOFT, nil, LEFT)
+local grown = holder(info, UDim2.fromOffset(170, 44), UDim2.new(1, -10, 0.5, 0), Vector2.new(1, 0.5)) -- how far the plant has grown
+local tiles = holder(bottom, UDim2.fromOffset(4 * 92 + 26, 94), UDim2.new(0.5, 0, 1, -12), Vector2.new(0.5, 1))
+tiles.Name = "Row"
 local flyers = holder(win, UDim2.fromScale(1, 1), UDim2.new())
-flyers.ZIndex = 60
+flyers.ZIndex, flyers.Active = 60, false
+local hint = holder(win, UDim2.fromOffset(220, 40), UDim2.new(), Vector2.new(0.5, 0.5)) -- until you have done it once
+local hintShell, hintFace = plate(hint, UDim2.fromScale(1, 1), UDim2.new(), rgb(255, 255, 255), rgb(206, 214, 224), 20)
+text(hintFace, "◀  DRAG TO TURN  ▶", UDim2.fromScale(1, 1), UDim2.new(), 17, DARK)
+local hintScale = Instance.new("UIScale", hint)
 
 local state, plant, look -- what the server says, the plant in front, and the look you are trying on (false: the ordinary one)
-local shownKey, middle, far, zoom, turn = nil, Vector3.zero, 10, 1, 0.5
-local function showPlant()
-	local key = plant .. tostring(look)
+local thing, tier, shownKey, knows = 0, 3, nil, false -- 0: the plant itself, 1 to 3: its abilities
+local all = {}
+local function owns(name) return table.find(state.plants, name) ~= nil end
+
+------------------------------------------------------------ the plant itself on the turntable
+local tall = {} -- how big it is when it is grown up
+local function plantExhibit(name, stage, skin)
+	local model = PlantVisuals.build(name, stage, Vector3.zero, skin or nil)
+	local key = name .. tostring(skin)
+	local function measure(m)
+		local cf, size = m:GetBoundingBox()
+		return cf.Y + size.Y / 2, math.max(math.abs(cf.X) + size.X / 2, math.abs(cf.Z) + size.Z / 2)
+	end
+	if not tall[key] then
+		local m = stage == 3 and model or PlantVisuals.build(name, 3, Vector3.zero, skin or nil)
+		tall[key] = { measure(m) }
+		if m ~= model then m:Destroy() end
+	end
+	local size = math.clamp(10 / tall[key][1], 0.6, 2.2) -- small plants stand closer
+	model:ScaleTo(size)
+	local high, wide = measure(model)
+	model.Name, model.Parent = "HallPlant", workspace
+	local parts, rel, out = {}, {}, {}
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") then parts[#parts + 1], rel[#rel + 1] = p, p.CFrame p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false end
+	end
+	return {
+		high = math.max(high, tall[key][1] * size * 0.55), wide = math.clamp(math.max(wide, tall[key][2] * size * 0.5), 2.6, 9),
+		draw = function(R, t)
+			local base = R * CFrame.Angles(math.sin(t * 1.3) * 0.012, 0, math.cos(t * 1.1) * 0.012)
+			for i, c in ipairs(rel) do out[i] = base * c end
+			workspace:BulkMoveTo(parts, out, Enum.BulkMoveMode.FireCFrameChanged)
+		end,
+		kill = function() model:Destroy() end,
+	}
+end
+local function show() -- puts on the table what is chosen
+	local key = plant .. tostring(look) .. thing .. (thing == 0 and tier or "")
 	if key == shownKey then return end
 	shownKey = key
-	for _, c in ipairs(vp:GetChildren()) do if c:IsA("Model") then c:Destroy() end end
-	local model = PlantVisuals.build(plant, 3, Vector3.zero, look or nil)
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("ParticleEmitter") or d:IsA("Light") then d:Destroy() end
-	end
-	model.Parent = vp
-	local cf, size = model:GetBoundingBox()
-	middle, far = cf.Position, math.max(size.Y * 1.16, size.X, size.Z) / (2 * math.tan(math.rad(15))) * 1.08 + size.Z * 0.2
-	zoom = 1.35
 	local skin = look and Skins.find(plant, look)
-	nameTag.Text = skin and skin.name or plant
-	local snow = look == "Christmas"
-	tween(hill, 0.3, { BackgroundColor3 = snow and rgb(238, 246, 255) or rgb(120, 200, 104) })
-	tween(stage, 0.3, { BackgroundColor3 = snow and rgb(92, 140, 214) or rgb(126, 204, 246) })
-	stageShell.BackgroundColor3 = snow and rgb(40, 74, 140) or rgb(56, 124, 178)
+	Showcase.place(skin and skin.scene or "Garden")
+	local id = thing > 0 and Prog.PLANTS[plant].abilities[thing]
+	Showcase.show(id and Exhibits.build(id, plant, look or nil, player.Character) or plantExhibit(plant, tier, look))
 end
 
 local render
@@ -157,40 +201,50 @@ local busy = false
 local function choose(id, button)
 	if busy then return end
 	busy = true
-	local before = state
+	local before, at = state, button.AbsolutePosition + button.AbsoluteSize / 2
 	local ok, now = pcall(function() return Pick:InvokeServer(plant, id) end)
 	busy = false
 	if not ok or not now then return end
 	state, look = now, id
 	local new = id and not table.find(before.owned[plant] or {}, id) and table.find(now.owned[plant] or {}, id)
 	sound(new and "buy" or "wear")
-	if new then confetti(button.AbsolutePosition + button.AbsoluteSize / 2) end
-	if win.Enabled then render() pop(stageShell, 0.94) end
+	if new then confetti(at) end
+	if win.Enabled then render() end
 end
 
+local uiSize = 1 -- the buttons compared with a normal screen
+local function px(n) return math.round(n * math.max(1, uiSize)) end -- limits of scaled text do not grow by themselves
 local sure -- the price has to be clicked twice
 local function card(order, id, title, line, picture, face, lip, price)
-	local worn = (state.worn[plant] or false) == id
+	local here = owns(plant)
+	local worn = here and (state.worn[plant] or false) == id
 	local mine = not id or table.find(state.owned[plant] or {}, id) ~= nil
 	local trying = look == id
 	local b = Instance.new("TextButton", list)
-	b.Size, b.BackgroundTransparency, b.Text, b.AutoButtonColor, b.LayoutOrder = UDim2.new(1, -4, 0, 104), 1, "", false, order
-	local _, f = plate(b, UDim2.new(1, 0, 1, 0), UDim2.new(), trying and PANEL or rgb(246, 236, 212), trying and face or rgb(206, 184, 150), 15)
-	local pic = box(f, UDim2.fromOffset(76, 76), UDim2.new(0, 11, 0.5, 0), face, 13, Vector2.new(0, 0.5))
+	b.Name, b.Size, b.BackgroundTransparency, b.Text, b.AutoButtonColor, b.LayoutOrder = "Look" .. order, UDim2.new(1, 0, 0, 108), 1, "", false, order
+	local shell, f = plate(b, UDim2.new(1, 0, 1, 0), UDim2.new(), trying and PANEL or rgb(240, 230, 208), trying and face or rgb(206, 184, 150), 15)
+	local pic = box(f, UDim2.fromOffset(80, 80), UDim2.new(0, 11, 0.5, 0), face, 13, Vector2.new(0, 0.5))
 	UI.addStroke(pic, 2.6, P.Ink)
-	icon(pic, picture, 74)
-	text(f, title, UDim2.new(1, -106, 0, 24), UDim2.fromOffset(98, 9), 19, DARK, nil, LEFT)
-	local l = text(f, line, UDim2.new(1, -106, 0, 16), UDim2.fromOffset(98, 33), 13, SOFT, nil, LEFT)
+	icon(pic, picture, 76)
+	text(f, title, UDim2.new(1, -110, 0, 24), UDim2.fromOffset(102, 8), 19, DARK, nil, LEFT)
+	local l = text(f, line, UDim2.new(1, -110, 0, 18), UDim2.fromOffset(102, 32), 13, SOFT, nil, LEFT)
 	l.TextScaled = true
-	Instance.new("UITextSizeConstraint", l).MaxTextSize = 13
+	Instance.new("UITextSizeConstraint", l).MaxTextSize = px(13)
 	local can = mine or jar() >= price
-	local words = worn and "WEARING" or mine and "WEAR" or sure == plant .. id and "SURE?" or tostring(price)
-	local btn = UI.makeButton({ name = "Pick", parent = f, size = UDim2.fromOffset(136, 38), position = UDim2.fromOffset(98, 54), text = words, textSize = 18, iconImage = not mine and UI.Icons.nectar or worn and UI.Icons.check or nil, iconSize = 28,
-		faceColor = worn and rgb(150, 158, 160) or mine and P.EmeraldFace or can and HONEY or rgb(168, 160, 150), lipColor = worn and rgb(96, 104, 108) or mine and P.EmeraldLip or can and HONEY2 or rgb(112, 104, 98), cornerRadius = 11, lipHeight = 4 })
+	local words = not here and "NO SEED YET" or worn and "WEARING" or mine and "WEAR" or sure == plant .. id and "SURE?" or tostring(price)
+	local grey = not here or worn
+	local btn = UI.makeButton({ name = "Pick", parent = f, size = UDim2.fromOffset(150, 40), position = UDim2.fromOffset(102, 55), text = words, textSize = 17, maxTextSize = px(17), iconImage = not here and UI.Icons.lock or not mine and UI.Icons.nectar or worn and UI.Icons.check or nil, iconSize = 28,
+		faceColor = grey and rgb(150, 158, 160) or mine and P.EmeraldFace or can and HONEY or rgb(168, 160, 150), lipColor = grey and rgb(96, 104, 108) or mine and P.EmeraldLip or can and HONEY2 or rgb(112, 104, 98), cornerRadius = 11, lipHeight = 4 })
 	btn.root.MouseButton1Click:Connect(function()
 		if worn then return end
+		if not here then
+			sound("no")
+			pop(btn.root, 0.9)
+			if look ~= id then look = id render() end
+			return
+		end
 		if mine then choose(id, btn.root) return end
-		if look ~= id then look = id showPlant() end
+		if look ~= id then look = id show() end
 		if not can then
 			btn:setText((price - jar()) .. " MORE")
 			sound("no")
@@ -210,72 +264,153 @@ local function card(order, id, title, line, picture, face, lip, price)
 		render()
 	end)
 end
+local function tile(order, picture, name, face, lip) -- one of the things of this plant
+	local on = thing == order
+	local b = Instance.new("TextButton", tiles)
+	b.Name, b.Size, b.BackgroundTransparency, b.Text = name, UDim2.fromOffset(82, 82), 1, ""
+	b.Position = UDim2.fromOffset(order * 92 + (order > 0 and 22 or 4), on and 2 or 10)
+	local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and face or PANEL, on and lip or rgb(206, 184, 150), 16)
+	icon(f, picture, 70)
+	if order > 0 then
+		local n = box(f, UDim2.fromOffset(24, 24), UDim2.new(1, -3, 0, 3), on and P.White or face, 12, Vector2.new(0.5, 0.5))
+		n.ZIndex = 9
+		UI.addStroke(n, 2.2, P.Ink)
+		text(n, tostring(order), UDim2.fromScale(1, 1), UDim2.new(), 15, on and DARK or P.White).ZIndex = 10
+	end
+	b.MouseButton1Click:Connect(function()
+		if thing == order then return end
+		thing = order
+		sound("tick")
+		render()
+	end)
+	if on then pop(b, 0.86) end
+end
 
 function render()
 	chipText.Text = tostring(jar())
-	for _, c in ipairs(strip:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	for _, c in ipairs(list:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	for i, name in ipairs(state.plants) do
-		local on = name == plant
+	for _, parent in ipairs({ strip, list, tiles, grown }) do for _, c in ipairs(parent:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end end
+	for i, name in ipairs(all) do
+		local on, here = name == plant, owns(name)
 		local b = Instance.new("TextButton", strip)
-		b.Size, b.BackgroundTransparency, b.Text, b.LayoutOrder = UDim2.fromOffset(68, 68), 1, "", i
-		local shell, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and FACE or PANEL, on and LIP or rgb(206, 184, 150), 14)
-		shell.Active = false
-		icon(f, UI.PlantIcons[name], 58)
+		b.Name, b.BackgroundTransparency, b.Text, b.LayoutOrder = name, 1, "", i
+		local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and FACE or here and rgb(255, 255, 250) or rgb(226, 214, 190), on and LIP or rgb(206, 184, 150), 13)
+		local ic = icon(f, UI.PlantIcons[name], 50)
+		if not here then
+			if not on then ic.ImageTransparency = 0.4 end
+			icon(f, UI.Icons.lock, 24, UDim2.new(1, -8, 1, -8)).ZIndex = 9
+		end
 		if Skins.Skins[name] then
-			local dot = icon(f, UI.Holiday[SEASON[Skins.Skins[name][1].id]], 30, UDim2.new(1, -7, 0, 8))
+			local dot = icon(f, UI.Holiday[SEASON[Skins.Skins[name][1].id]], 27, UDim2.new(1, -6, 0, 7))
 			dot.ZIndex, dot.Rotation = 9, 14
 		end
 		b.MouseButton1Click:Connect(function()
 			if plant == name then return end
-			plant, look = name, state.worn[name] or false
+			plant, look, thing, tier = name, state.worn[name] or false, 0, 3
 			sound("tick")
 			render()
 		end)
 	end
+	local skin = look and Skins.find(plant, look)
+	nameTag.Text = skin and skin.name or plant
+	subTag.Text = (skin and plant .. "  -  " or "") .. Prog.PLANTS[plant].rarity
 	card(1, false, "Original", "The way it grows in the wild.", UI.PlantIcons[plant], P.EmeraldFace, P.EmeraldLip, 0)
 	for i, s in ipairs(Skins.Skins[plant] or {}) do card(i + 1, s.id, s.name, s.line, UI.Holiday[SEASON[s.id]], s.face, s.lip, s.price) end
-	if not Skins.Skins[plant] then
-		local t = text(list, "No other looks for this one yet.", UDim2.new(1, 0, 0, 40), UDim2.new(), 15, SOFT)
-		t.LayoutOrder = 2
+	local ids = Prog.PLANTS[plant].abilities
+	tile(0, UI.PlantIcons[plant], "Plant", FACE, LIP)
+	for i, id in ipairs(ids) do tile(i, UI.AbilityIcons[id], id, FACE, LIP) end
+	local about = thing > 0 and Exhibits.Info[ids[thing]] or { plant, skin and skin.line or "This is how it stands in your garden." }
+	infoName.Text, infoLine.Text = about[1], about[2]
+	infoLine.Size = UDim2.new(1, thing == 0 and -200 or -28, 0, 18)
+	grown.Visible = thing == 0
+	text(grown, "GROWTH", UDim2.fromOffset(58, 44), UDim2.fromOffset(-8, 0), 12, SOFT, nil, Enum.TextXAlignment.Right)
+	for i = 1, 3 do
+		local on = tier == i
+		local b = Instance.new("TextButton", grown)
+		b.Size, b.Position, b.BackgroundTransparency, b.Text = UDim2.fromOffset(34, 34), UDim2.fromOffset(20 + i * 38, 5), 1, ""
+		local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and P.EmeraldFace or rgb(246, 236, 212), on and P.EmeraldLip or rgb(206, 184, 150), 10)
+		text(f, tostring(i), UDim2.fromScale(1, 1), UDim2.new(), 17, on and P.White or SOFT, on and 2 or nil)
+		b.MouseButton1Click:Connect(function() if tier ~= i then tier = i sound("tick") render() end end)
 	end
-	showPlant()
+	show()
 end
 
-task.delay(12, function() -- the shapes the looks are made of, so that the first try-on is there at once
-	local list = {}
-	for _, m in ipairs(RS:WaitForChild("AbilityAssets"):GetChildren()) do if m.Name:sub(1, 2) == "xm" then list[#list + 1] = m end end
-	pcall(function() game:GetService("ContentProvider"):PreloadAsync(list) end)
+------------------------------------------------------------ in and out
+local function room() return LEFT_W * uiSize, RIGHT_W * uiSize, TOP_H * uiSize, BOTTOM_H * uiSize end
+local function fit()
+	local v = win.AbsoluteSize
+	uiSize = math.clamp(math.min(v.X / 1180, v.Y / 700), 0.42, 1.5)
+	for _, g in ipairs(groups) do g.s.Scale = uiSize end
+	shelfShell.Size = UDim2.fromOffset(142, math.min(483, v.Y / uiSize - 84)) -- the list ends where the plants end
+	left.Size, right.Size = UDim2.new(0, LEFT_W, 1 / uiSize, 0), UDim2.new(0, RIGHT_W, 1 / uiSize, 0)
+	local l, r = room()
+	local x = (l + v.X - r) / 2
+	groups[3].rest, groups[4].rest = UDim2.new(0, x, 1, 0), UDim2.fromOffset(x, 0)
+	hintScale.Scale = uiSize
+	for _, c in ipairs(shut.root:GetDescendants()) do if c:IsA("UITextSizeConstraint") then c.MaxTextSize = px(23) end end
+	hint.Position = UDim2.new(0, x, 1, -(BOTTOM_H + 28) * uiSize)
+end
+win:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	fit()
+	if not Showcase.isOpen then return end
+	for _, g in ipairs(groups) do g.f.Position = g.rest end
+	if state then render() end
 end)
+local meshesReady = false
+local function preload(all3)
+	if meshesReady then return end
+	meshesReady = all3
+	local want = {}
+	for _, m in ipairs(RS:WaitForChild("AbilityAssets"):GetChildren()) do if all3 or m.Name:sub(1, 2) == "xm" then want[#want + 1] = m end end
+	pcall(function() game:GetService("ContentProvider"):PreloadAsync(want) end)
+end
+task.delay(12, preload, false) -- the shapes the looks are made of, so that the first try-on is there at once
 local loading = false
 local function setOpen(on)
-	if on == win.Enabled or loading then return end
-	if not on then win.Enabled = false sure = nil sound("paper") return end
+	if on == Showcase.isOpen or loading then return end
+	if not on then Showcase.close() return end
 	loading = true
 	local ok, now = pcall(function() return Get:InvokeServer() end)
 	loading = false
-	if not ok or not now or not now.plants[1] then return end -- still loading
+	if not ok or not now or not now.plants[1] or Showcase.busy() then return end -- still loading, or something else needs the screen
 	state = now
-	if not plant or not table.find(state.plants, plant) then plant = state.plants[1] end
-	look = state.worn[plant] or false
+	if not plant then plant = state.plants[1] end
+	look, thing, tier, shownKey = owns(plant) and state.worn[plant] or false, 0, 3, nil
+	table.clear(all)
+	for _, n in ipairs(state.plants) do all[#all + 1] = n end
+	local rest, rank = {}, { Common = 1, Rare = 2, Legendary = 3 }
+	for n in pairs(Prog.PLANTS) do if not owns(n) then rest[#rest + 1] = n end end
+	table.sort(rest, function(a, b)
+		local sa, sb = Skins.Skins[a] ~= nil, Skins.Skins[b] ~= nil
+		if sa ~= sb then return sa end
+		local ra, rb = rank[Prog.PLANTS[a].rarity] or 9, rank[Prog.PLANTS[b].rarity] or 9
+		if ra ~= rb then return ra < rb end
+		return a < b
+	end)
+	for _, n in ipairs(rest) do all[#all + 1] = n end
 	if _G.CloseShopWindow then _G.CloseShopWindow() end
-	render()
 	win.Enabled = true
+	fit()
+	local skin = look and Skins.find(plant, look)
+	if not Showcase.open({ gui = win, pad = pad, room = room, scene = skin and skin.scene, closed = function()
+		win.Enabled, sure = false, nil
+		sound("paper")
+	end }) then win.Enabled = false return end
+	render()
 	sound("paper")
-	local ts = modal.fitScale()
-	modal.scale.Scale = ts * 0.78
-	tween(modal.scale, 0.24, { Scale = ts }, Enum.EasingStyle.Back)
+	hint.Visible = not knows
+	for i, g in ipairs(groups) do
+		g.f.Position = g.away
+		task.delay(0.12 + i * 0.05, function() if Showcase.isOpen then tween(g.f, 0.42, { Position = g.rest }, Enum.EasingStyle.Back) end end)
+	end
+	task.spawn(preload, true)
 end
-_G.ToggleSkins = function() setOpen(not win.Enabled) end
-modal.closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
-dim.MouseButton1Click:Connect(function() setOpen(false) end)
+_G.ToggleSkins = function() setOpen(not Showcase.isOpen) end
+shut.root.MouseButton1Click:Connect(function() setOpen(false) end)
 player:GetAttributeChangedSignal("NectarJar"):Connect(function() if win.Enabled and not busy then render() end end)
-RunService.RenderStepped:Connect(function(dt)
-	if not win.Enabled or not shownKey then return end
-	turn += dt * 0.55
-	zoom += (1 - zoom) * (1 - math.exp(-9 * dt))
-	local a = math.sin(turn) * 0.75 -- swings to and fro, so you mostly see the front
-	cam.CFrame = CFrame.lookAt(middle + Vector3.new(math.sin(a), 0.16, math.cos(a)) * far * zoom, middle)
+RunService.RenderStepped:Connect(function()
+	if not win.Enabled or not hint.Visible then return end
+	hint.Rotation = math.sin(os.clock() * 3) * 2
+	if Showcase.dragged then knows = true hint.Visible = false end
 end)
 
 ------------------------------------------------------------ earned nectar flies into the bar
@@ -323,7 +458,7 @@ task.spawn(function()
 		step += 1
 		local eye = workspace.CurrentCamera.CFrame.Position
 		for _, p in ipairs(Tags:GetTagged("FairyLight")) do
-			if p:IsDescendantOf(vp) or (p.Position - eye).Magnitude < 110 then
+			if (p.Position - eye).Magnitude < 110 then
 				local base = p:GetAttribute("Lit")
 				if not base then base = p.Color p:SetAttribute("Lit", base) end
 				p.Color = (step + (p:GetAttribute("N") or 0)) % 3 == 0 and base:Lerp(rgb(40, 24, 30), 0.55) or base
