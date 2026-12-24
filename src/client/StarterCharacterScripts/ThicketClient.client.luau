@@ -7,6 +7,8 @@ local RunService = game:GetService("RunService")
 local Abilities = RS:WaitForChild("Abilities")
 local VineThicket = Abilities:WaitForChild("VineThicket")
 
+local Vines = require(RS:WaitForChild("VineMoves"))
+
 local COOLDOWN = 12
 local lastUsed = -COOLDOWN
 
@@ -38,4 +40,5 @@ UIS.InputBegan:Connect(function(input, processed)
 
 	lastUsed = tick()
 	VineThicket:FireServer()
+	Vines.thicketPose(script.Parent) -- the body moves at once; the vines come when the server says so (VineClient)
 end)

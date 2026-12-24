@@ -1,96 +1,42 @@
+-- WatermelonHandler: Watermelon Slam. You drop out of the air with a melon: the further the fall the harder it hits (MelonRules.TIERS).
+-- If your own big melon lies where you land (Melon Rodeo), it bursts as well. The fall itself runs on the player's own screen (WatermelonClient),
+-- the look is in MelonMoves.
 local RS = game:GetService("ReplicatedStorage")
-local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local Rules = require(RS:WaitForChild("MelonRules"))
+local Combat = require(script.Parent:WaitForChild("MelonCombat"))
 local Abilities = RS:WaitForChild("Abilities")
-local WatermelonStart = Abilities:WaitForChild("WatermelonStart")
-local WatermelonHit = Abilities:WaitForChild("WatermelonHit")
 
-local COOLDOWN = 4
-local lastUsed = {}
-
-local function doKnockback(impactPos, targetRoot, force)
-    local toTarget = (targetRoot.Position - impactPos)
-    if toTarget.Magnitude < 0.1 then
-        toTarget = Vector3.new(0,0,-1)
-    end
-    toTarget = Vector3.new(toTarget.X, 0, toTarget.Z).Unit
-    
-    local bv = Instance.new("BodyVelocity")
-    bv.Velocity = (toTarget + Vector3.new(0, 0.5, 0)).Unit * force
-    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    bv.Parent = targetRoot
-    Debris:AddItem(bv, 0.25)
+local function slam(owner, char, pos, tier, shadow)
+	local T = Rules.TIERS[tier]
+	for _, e in ipairs(Combat.targets(owner, char)) do
+		if (e.root.Position - pos).Magnitude <= T.radius and Combat.hurt(e, owner, T.damage) and T.push and e.hum.Health > 0 then
+			Combat.shove(e, Combat.away(pos, e), T.push)
+		end
+	end
 end
+_G.MelonAPI = _G.MelonAPI or {}
+_G.MelonAPI.slam = slam -- for the pomegranate's shadow clone
 
-WatermelonStart.OnServerEvent:Connect(function(player)
-    local now = os.time()
-    lastUsed[player] = now
+local falls, ready = {}, {} -- [player]
+Abilities:WaitForChild("WatermelonStart").OnServerEvent:Connect(function(player)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root or os.clock() < (ready[player] or 0) - 0.3 or Combat.busy(char, root) then return end
+	ready[player] = os.clock() + Rules.SLAM_COOLDOWN
+	falls[player] = { y = root.Position.Y, t = os.clock(), char = char }
+	Combat.tellOthers(player, "dive", char)
 end)
-
-WatermelonHit.OnServerEvent:Connect(function(player, dropHeight, impactPosition)
-    if type(dropHeight) ~= "number" or typeof(impactPosition) ~= "Vector3" then return end
-    local char = player.Character
-    if not char then return end
-    
-    dropHeight = math.clamp(dropHeight, 0, 2000)
-    
-    -- Tiered logic
-    local tier = 1
-    if dropHeight >= 400 then tier = 4
-    elseif dropHeight >= 150 then tier = 3
-    elseif dropHeight >= 50 then tier = 2
-    end
-    
-    local radius = 15
-    local damage = 25
-    local appliesKnockback = false
-    local kbForce = 0
-    
-    if tier == 2 then
-        radius = 25
-        damage = 50
-    elseif tier == 3 then
-        radius = 45
-        damage = 80
-        appliesKnockback = true
-        kbForce = 80
-    elseif tier == 4 then
-        radius = 80
-        damage = 9999
-        appliesKnockback = true
-        kbForce = 150
-    end
-    
-    -- Play explosion sound
-    local sound = Instance.new("Sound")
-    sound.SoundId = "rbxassetid://138084128"
-    sound.Volume = 1
-    
-    local soundPart = Instance.new("Part")
-    soundPart.Transparency = 1
-    soundPart.CanCollide = false
-    soundPart.Anchored = true
-    soundPart.Position = impactPosition
-    soundPart.Parent = workspace
-    sound.Parent = soundPart
-    sound:Play()
-    Debris:AddItem(soundPart, 2)
-
-    -- Deal damage & knockback
-    for _, model in ipairs(workspace:GetChildren()) do
-        if model == char then continue end
-        local tr = model:FindFirstChild("HumanoidRootPart")
-        local th = model:FindFirstChildOfClass("Humanoid")
-        
-        if tr and th and th.Health > 0 then
-            local dist = (tr.Position - impactPosition).Magnitude
-            if dist <= radius then
-                th:TakeDamage(damage)
-                if appliesKnockback then
-                    doKnockback(impactPosition, tr, kbForce)
-                end
-            end
-        end
-    end
+Abilities:WaitForChild("WatermelonHit").OnServerEvent:Connect(function(player, drop, pos)
+	local F, char = falls[player], player.Character
+	falls[player] = nil
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not F or F.char ~= char or os.clock() - F.t > 6 or not root or type(drop) ~= "number" or drop ~= drop or not Combat.vector(pos) then return end
+	if ((pos - root.Position) * Vector3.new(1, 0, 1)).Magnitude > 60 then return end
+	drop = math.clamp(drop, 0, math.max(0, F.y - pos.Y) + 40) -- no further than it really was
+	local tier = Rules.tier(drop)
+	Combat.tellOthers(player, "slam", char, pos, tier)
+	slam(player, char, pos, tier)
+	if _G.MelonAPI.smash then _G.MelonAPI.smash(player, pos) end
 end)
-
-print("WatermelonHandler network lag fix loaded")
+Players.PlayerRemoving:Connect(function(player) falls[player], ready[player] = nil, nil end)

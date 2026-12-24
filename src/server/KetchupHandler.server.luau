@@ -1,184 +1,91 @@
--- KetchupHandler: spray a line of ketchup on the ground in front of you.
--- Running along it gives YOU a big speed boost; enemies on it slip and
--- slide helplessly (flopping + uncontrolled skidding).
-
+-- KetchupHandler: squirt a long line of ketchup over the ground in front of you. You skate along it, enemies on it slip and slide about.
+-- Only the rules are here (numbers in TomatoRules); every screen draws it (TomatoMoves, through TomatoFX).
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
-local TweenService = game:GetService("TweenService")
+local Rules = require(RS:WaitForChild("TomatoRules"))
+local Ground = require(RS:WaitForChild("CocoRules")).ground
+local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
+local KetchupSlick = RS:WaitForChild("Abilities"):WaitForChild("KetchupSlick")
+local SLICK = Rules.SLICK
+local V3 = Vector3.new
+local lastUsed = setmetatable({}, { __mode = "k" })
 
-local Abilities = RS:WaitForChild("Abilities")
-local KetchupSlick = Abilities:WaitForChild("KetchupSlick")
-
--- Config
-local COOLDOWN = 10
-local DURATION = 8
-local SLICK_LENGTH = 45
-local SLICK_WIDTH = 7
-local CASTER_SPEED = 30       -- your speed while running on your own sauce
-local SLIP_PUSH = 26          -- how hard enemies skid
-local SLIP_FLOP_TIME = 0.45   -- how long each helpless flop lasts
-local SLIP_FLOP_EVERY = 1.0   -- seconds between flops while on the slick
-local KETCHUP = Color3.fromRGB(185, 28, 22)
-
-local lastUsed = {}
-
-KetchupSlick.OnServerEvent:Connect(function(caster)
-	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
-
-	local char = caster.Character
-	if not char then return end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-
-	lastUsed[caster] = now
-
-	local look = root.CFrame.LookVector
-	local dir = Vector3.new(look.X, 0, look.Z)
-	if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, -1) end
-	dir = dir.Unit
-	local right = Vector3.new(-dir.Z, 0, dir.X)
-
-	-- ground the line start just in front of the caster
-	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = {char}
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local startProbe = root.Position + dir * 2
-	local groundHit = workspace:Raycast(startProbe + Vector3.new(0, 6, 0), Vector3.new(0, -40, 0), rp)
-	local groundY = groundHit and groundHit.Position.Y or (root.Position.Y - 3)
-	local lineStart = Vector3.new(startProbe.X, groundY, startProbe.Z)
-
-	local folder = Instance.new("Folder")
-	folder.Name = "KetchupSlick_" .. caster.Name
-	folder.Parent = workspace
-
-	-- the sauce strip
-	local strip = Instance.new("Part")
-	strip.Name = "SauceStrip"
-	strip.Size = Vector3.new(SLICK_WIDTH, 0.15, SLICK_LENGTH)
-	strip.Color = KETCHUP
-	strip.Material = Enum.Material.Glass
-	strip.Transparency = 0.12
-	strip.Reflectance = 0.08
-	strip.Anchored = true
-	strip.CanCollide = false
-	strip.CanQuery = false
-	strip.CFrame = CFrame.lookAt(lineStart + dir * (SLICK_LENGTH / 2) + Vector3.new(0, 0.08, 0),
-		lineStart + dir * SLICK_LENGTH)
-	strip.Parent = folder
-
-	-- messy blobs along the edges so it looks sprayed, not painted
-	for i = 1, 10 do
-		local blob = Instance.new("Part")
-		blob.Shape = Enum.PartType.Cylinder
-		local bs = math.random(8, 20) * 0.1
-		blob.Size = Vector3.new(0.12, bs, bs)
-		blob.Color = KETCHUP
-		blob.Material = Enum.Material.Glass
-		blob.Transparency = 0.12
-		blob.Anchored = true
-		blob.CanCollide = false
-		blob.CanQuery = false
-		local along = math.random() * SLICK_LENGTH
-		local side = (math.random() - 0.5) * (SLICK_WIDTH + 2)
-		blob.CFrame = CFrame.new(lineStart + dir * along + right * side + Vector3.new(0, 0.1, 0))
-			* CFrame.Angles(0, 0, math.rad(90))
-		blob.Parent = folder
+local function flop(e, dir, shadow) -- the legs are gone for a moment, and off they slide
+	Combat.tell("slip", e.model, dir, shadow)
+	if not e.hum.PlatformStand then
+		e.hum.PlatformStand = true
+		task.delay(SLICK.flop, function() if e.hum.Parent then e.hum.PlatformStand = false end end)
 	end
-
-	-- zone logic
-	local affected = {} -- [model] = {hum, origWS, lastFlop, isCaster}
-	local startTime = tick()
-
-	local function release(model)
-		local data = affected[model]
-		if not data then return end
-		if data.hum and data.hum.Parent then
-			data.hum.WalkSpeed = data.origWS
-			data.hum.PlatformStand = false
-		end
-		affected[model] = nil
+	local push = Instance.new("BodyVelocity")
+	push.Velocity, push.MaxForce, push.Parent = dir * SLICK.push, V3(1e5, 0, 1e5), e.root
+	Debris:AddItem(push, SLICK.flop)
+end
+local function slick(owner, body, root, shadow)
+	local dir = root.CFrame.LookVector * V3(1, 0, 1)
+	dir = dir.Magnitude > 0.01 and dir.Unit or V3(0, 0, -1)
+	local start = root.Position + dir * 2
+	-- it follows the ground, and ends where the ground does
+	local heights, y = {}, root.Position.Y
+	for i = 0, SLICK.length / SLICK.step do
+		local p = start + dir * i * SLICK.step
+		local g = Ground(V3(p.X, y, p.Z), i == 0 and 2 or 7)
+		if not g or i > 0 and g.Y < y - 14 then break end
+		y = g.Y
+		heights[#heights + 1] = y
 	end
+	if #heights < 2 then return end
+	local S = { start = start, dir = dir, right = V3(-dir.Z, 0, dir.X), heights = heights }
+	Combat.tell("slick", body, start, dir, heights, shadow)
 
-	local function onSlick(pos)
-		local rel = pos - lineStart
-		local along = rel:Dot(dir)
-		local lateral = rel:Dot(right)
-		return along >= 0 and along <= SLICK_LENGTH
-			and math.abs(lateral) <= SLICK_WIDTH / 2 + 0.5
-			and math.abs(pos.Y - groundY) <= 7
+	local born, next, was = os.clock(), {}, nil
+	local char = owner.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local function walk() -- back to the old speed, unless somebody else has changed it
+		if was and hum.Parent and hum.WalkSpeed == SLICK.speed then hum.WalkSpeed = was end
+		was = nil
 	end
-
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if tick() - startTime > DURATION then
+		local now = os.clock()
+		local t = now - born
+		if t > SLICK.time or not owner.Parent then
 			conn:Disconnect()
-			for model in pairs(affected) do release(model) end
-			for _, p in ipairs(folder:GetChildren()) do
-				TweenService:Create(p, TweenInfo.new(0.8), {Transparency = 1}):Play()
-			end
-			Debris:AddItem(folder, 1)
+			if hum then walk() end
 			return
 		end
-
-		for _, model in ipairs(workspace:GetChildren()) do
-			if not model:IsA("Model") then continue end
-			local mRoot = model:FindFirstChild("HumanoidRootPart")
-			local mHum = model:FindFirstChildOfClass("Humanoid")
-			if not mRoot or not mHum or mHum.Health <= 0 then continue end
-
-			local isOn = onSlick(mRoot.Position)
-			local data = affected[model]
-
-			if isOn and not data then
-				affected[model] = {
-					hum = mHum,
-					origWS = mHum.WalkSpeed,
-					lastFlop = 0,
-					isCaster = (model == caster.Character),
-				}
-				data = affected[model]
-			elseif not isOn and data then
-				release(model)
-				data = nil
-			end
-
-			if data then
-				if data.isCaster then
-					mHum.WalkSpeed = CASTER_SPEED
-				else
-					-- helpless slipping: periodic flop + uncontrolled skid
-					local t = tick()
-					if t - data.lastFlop > SLIP_FLOP_EVERY then
-						data.lastFlop = t
-						mHum.PlatformStand = true
-						task.delay(SLIP_FLOP_TIME, function()
-							if affected[model] == data and mHum.Parent then
-								mHum.PlatformStand = false
-							end
-						end)
-
-						-- skid in their current motion direction (or a random one if standing)
-						local hv = mRoot.AssemblyLinearVelocity
-						local skidDir = Vector3.new(hv.X, 0, hv.Z)
-						if skidDir.Magnitude < 2 then
-							local a = math.random() * math.pi * 2
-							skidDir = Vector3.new(math.cos(a), 0, math.sin(a))
-						else
-							skidDir = skidDir.Unit
-						end
-						local bv = Instance.new("BodyVelocity")
-						bv.Velocity = skidDir * SLIP_PUSH
-						bv.MaxForce = Vector3.new(1e5, 0, 1e5)
-						bv.Parent = mRoot
-						Debris:AddItem(bv, SLIP_FLOP_TIME)
-					end
+		if not shadow and hum and root.Parent then
+			local on = hum.Health > 0 and Rules.isOn(S, root.Position, t)
+			if not on then walk()
+			elseif not was and hum.WalkSpeed >= 16 and hum.WalkSpeed < SLICK.speed and not Combat.busy(char, root) then -- not while something holds you back
+				was = hum.WalkSpeed
+				hum.WalkSpeed = SLICK.speed
+			elseif was and hum.WalkSpeed ~= SLICK.speed then was = nil end
+		end
+		for _, e in ipairs(Combat.targets(owner, char)) do
+			if now >= (next[e.model] or 0) and not e.root.Anchored and Rules.isOn(S, e.root.Position, t) then
+				next[e.model] = now + SLICK.every
+				local away = e.root.AssemblyLinearVelocity * V3(1, 0, 1) -- the way they were going
+				if shadow then away = dir elseif away.Magnitude < 2 then
+					local a = math.random() * math.pi * 2
+					away = V3(math.cos(a), 0, math.sin(a))
 				end
+				flop(e, away.Unit, shadow)
 			end
 		end
 	end)
-end)
+end
+_G.TomatoAPI = _G.TomatoAPI or {}
+_G.TomatoAPI.slick = slick
 
+KetchupSlick.OnServerEvent:Connect(function(player)
+	local now = os.clock()
+	if now - (lastUsed[player] or -99) < SLICK.cooldown - 0.1 then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	lastUsed[player] = now
+	slick(player, char, root, false)
+end)
 print("KetchupHandler loaded!")

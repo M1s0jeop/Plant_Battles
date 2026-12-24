@@ -1,103 +1,47 @@
+-- PackHandler: buying seed packs and slashing them open. Packs, pieces and seeds themselves live in GardenService;
+-- chances, prices and how many pieces a plant needs are in PlantProgression.
+--   BuyPack(rarity)    pays for a pack and puts it into the bag
+--   OpenPack(rarity)   the first slash: takes a pack out of the bag, decides everything and returns what to show
+--   ClaimReward()      the animation is over, now the bag may show what was inside
+
 local Players = game:GetService("Players")
-local rs = game:GetService("ReplicatedStorage")
-local Prog = require(rs:WaitForChild("PlantProgression"))
-local remotes = rs:WaitForChild("PackRemotes")
-local BuyPack = remotes:WaitForChild("BuyPack")
-local OpenPack = remotes:WaitForChild("OpenPack")
-local ClaimReward = remotes:WaitForChild("ClaimReward")
+local RS = game:GetService("ReplicatedStorage")
+local Prog = require(RS:WaitForChild("PlantProgression"))
+local remotes = RS:WaitForChild("PackRemotes")
+local BuyPack, OpenPack, ClaimReward = remotes:WaitForChild("BuyPack"), remotes:WaitForChild("OpenPack"), remotes:WaitForChild("ClaimReward")
 
-local PendingRewards = {}
+local showing = {} -- [player] = number of the opening whose content the bag does not show yet
 
-local function makePlantReward(plantName, rarity)
-	local pinfo = Prog.PLANTS[plantName] or {}
-	local packInfo = Prog.PACKS[rarity or pinfo.rarity or "Common"] or {}
-	return {
-		id = "plant_" .. plantName,
-		name = plantName .. " Seed",
-		type = "Plant",
-		plant = plantName,
-		rarity = rarity or pinfo.rarity or "Common",
-		amount = 1,
-		color = pinfo.color or packInfo.color or Color3.fromRGB(100, 210, 100),
-		icon = pinfo.icon or "🌱",
-	}
-end
-
-local function rollFromPack(rarity)
-	local pack = Prog.PACKS[rarity] or Prog.PACKS["Common"]
-	local pool = pack.plants
-	local totalWeight = 0
-	for _, entry in ipairs(pool) do
-		totalWeight += (entry.weight or 10)
-	end
-	local rand = math.random(1, math.max(1, totalWeight))
-	local cur = 0
-	for _, entry in ipairs(pool) do
-		cur += (entry.weight or 10)
-		if rand <= cur then
-			return makePlantReward(entry.plant, pack.id)
-		end
-	end
-	return makePlantReward(pool[1].plant, pack.id)
-end
-
-local function grantPending(player)
-	local reward = PendingRewards[player.UserId]
-	if not reward then return end
-	PendingRewards[player.UserId] = nil
-	if reward.type == "Plant" and reward.plant and _G.GrantPlantSeed then
-		_G.GrantPlantSeed(player, reward.plant)
-	end
-end
-
--- OpenPack(rarity): deducts Nectar for the chosen pack rarity and returns the spinner sequence immediately!
-OpenPack.OnServerInvoke = function(player, rarity)
-	rarity = (type(rarity) == "string" and Prog.PACKS[rarity]) and rarity or "Common"
-	local pack = Prog.PACKS[rarity]
-	if not pack then return false, "Invalid pack" end
-
-	-- If player still had an unclaimed reward from a previous spin, grant it first
-	if PendingRewards[player.UserId] then
-		grantPending(player)
-	end
-
-	local ls = player:FindFirstChild("leaderstats")
-	local nectar = ls and ls:FindFirstChild("Nectar")
-	if not nectar then return false, "No leaderstats" end
-
-	if nectar.Value < pack.price then
-		return false, "Need $" .. pack.price .. " (" .. pack.name .. ")"
-	end
-
-	-- Deduct pack cost
-	nectar.Value = nectar.Value - pack.price
-
-	-- Roll winning seed from this pack's rarity pool
-	local reward = rollFromPack(rarity)
-	PendingRewards[player.UserId] = reward
-
-	-- Build spinner sequence from this pack's pool
-	local sequence = {}
-	for i = 1, 40 do
-		table.insert(sequence, rollFromPack(rarity))
-	end
-	table.insert(sequence, reward) -- index 41 is the winner
-	for i = 1, 5 do
-		table.insert(sequence, rollFromPack(rarity))
-	end
-
-	return true, sequence, 41, pack.name
+local function reveal(player, which)
+	if not showing[player] or which and showing[player] ~= which then return end
+	showing[player] = nil
+	_G.SyncGarden(player)
 end
 
 BuyPack.OnServerEvent:Connect(function(player, rarity)
-	-- Legacy remote fallback if triggered
+	local pack = type(rarity) == "string" and Prog.PACKS[rarity]
+	if not pack or not _G.GetPlayerPlants(player) then return end -- without a loaded garden the pack would get lost
+	local gold = player:FindFirstChild("leaderstats") and player.leaderstats:FindFirstChild("Gold")
+	if not gold or gold.Value < pack.price then return end
+	gold.Value -= pack.price
+	_G.AddPack(player, rarity, 1)
+	if _G.QuestEvent then _G.QuestEvent(player, "buy", 1, { rarity = rarity }) end
 end)
 
-ClaimReward.OnServerEvent:Connect(function(player)
-	grantPending(player)
-end)
+local count = 0
+OpenPack.OnServerInvoke = function(player, rarity)
+	if type(rarity) ~= "string" or not Prog.PACKS[rarity] then return end
+	local ok, left = _G.TakePack(player, rarity)
+	if not ok then return end
+	local cuts, final, plant, pieces = Prog.rollOpening(rarity, rarity == "Common" and _G.HasNothingToPlant(player))
+	local before, seeds = _G.AddPieces(player, plant, pieces) -- it is yours from here on, whatever happens to the animation
+	if _G.QuestEvent then _G.QuestEvent(player, "open", 1, { rarity = final }) end
+	count += 1
+	local mine = count
+	showing[player] = mine
+	task.delay(45, reveal, player, mine)
+	return { cuts = cuts, rarity = final, plant = plant, pieces = pieces, before = before, seeds = seeds, left = left }
+end
 
-Players.PlayerRemoving:Connect(function(player)
-	grantPending(player)
-end)
-
+ClaimReward.OnServerEvent:Connect(function(player) reveal(player) end)
+Players.PlayerRemoving:Connect(function(player) showing[player] = nil end)

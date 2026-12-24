@@ -1,48 +1,27 @@
-local CoconutSlam = game.ReplicatedStorage.Abilities:WaitForChild("CoconutSlam")
-local SLAM_RANGE = 12
-local SLAM_DAMAGE = 30
-local KNOCKBACK_FORCE = 25
+-- CoconutHandler: Coconut Slam smashes a coconut into two gloves. While they last, every basic hit (M1) throws the enemy into the air.
+-- The throwing itself happens in CombatCoreHandler, which looks at the CoconutFists attribute set here. CocoMoves draws it.
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local CoconutSlam = RS.Abilities:WaitForChild("CoconutSlam")
+local CoconutFX = RS.Abilities:WaitForChild("CoconutFX")
 
-local function doSlam(casterRoot, targetRoot, targetHuman)
-    targetHuman:TakeDamage(SLAM_DAMAGE)
-    local toTarget = (targetRoot.Position - casterRoot.Position).Unit
-    -- Malý knockback, viac do strany ako hore
-    local bv = Instance.new("BodyVelocity")
-    bv.Velocity = (toTarget + Vector3.new(0, 0.2, 0)).Unit * KNOCKBACK_FORCE
-    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    bv.Parent = targetRoot
-    game:GetService("Debris"):AddItem(bv, 0.18)
-    print("CoconutSlam trafil:", targetRoot.Parent and targetRoot.Parent.Name or "?")
-end
+-- Config (CoconutClient has the same numbers)
+local BUFF_TIME = 5
+local CAST_TIME = 0.36 -- until the gloves are on; does not eat into the 5 seconds
+local COOLDOWN = 10
 
-CoconutSlam.OnServerEvent:Connect(function(caster, targetModel)
-    local casterChar = caster.Character
-    if not casterChar then return end
-    local casterRoot = casterChar:FindFirstChild("HumanoidRootPart")
-    if not casterRoot then return end
+local lastUsed = setmetatable({}, { __mode = "k" }) -- [character] = when: a new life starts fresh
 
-    if targetModel then
-        local targetRoot = targetModel:FindFirstChild("HumanoidRootPart")
-        local targetHuman = targetModel:FindFirstChildOfClass("Humanoid")
-        if not targetRoot or not targetHuman then return end
-        local waited = 0
-        while waited < 0.6 do
-            if (targetRoot.Position - casterRoot.Position).Magnitude <= 12 then break end
-            task.wait(0.05); waited = waited + 0.05
-        end
-        doSlam(casterRoot, targetRoot, targetHuman)
-    else
-        for _, model in ipairs(workspace:GetChildren()) do
-            if model == casterChar then continue end
-            local tr = model:FindFirstChild("HumanoidRootPart")
-            local th = model:FindFirstChildOfClass("Humanoid")
-            if not tr or not th then continue end
-            local dist = (tr.Position - casterRoot.Position).Magnitude
-            if dist > SLAM_RANGE then continue end
-            local dot = casterRoot.CFrame.LookVector:Dot((tr.Position - casterRoot.Position).Unit)
-            if dot < 0.1 then continue end
-            doSlam(casterRoot, tr, th)
-        end
-    end
+CoconutSlam.OnServerEvent:Connect(function(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 or not char:FindFirstChild("HumanoidRootPart") then return end
+	local now = os.clock()
+	if lastUsed[char] and now - lastUsed[char] < COOLDOWN - 0.3 then return end -- a little slack for the connection
+	lastUsed[char] = now
+	char:SetAttribute("CoconutFists", workspace:GetServerTimeNow() + CAST_TIME + BUFF_TIME)
+	for _, other in ipairs(Players:GetPlayers()) do -- your own is already on your screen
+		if other ~= player then CoconutFX:FireClient(other, "cast", char, BUFF_TIME) end
+	end
 end)
 print("CoconutHandler loaded!")

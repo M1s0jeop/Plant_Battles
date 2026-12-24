@@ -6,6 +6,8 @@ local UIS = game:GetService("UserInputService")
 local Abilities = RS:WaitForChild("Abilities")
 local VineCage = Abilities:WaitForChild("VineCage")
 
+local Vines = require(RS:WaitForChild("VineMoves"))
+
 local COOLDOWN = 8
 local lastUsed = -COOLDOWN
 
@@ -35,4 +37,5 @@ UIS.InputBegan:Connect(function(input, processed)
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
 	_G.AbilityCooldowns["vine_cage"] = { lastUsed = lastUsed, cd = COOLDOWN }
 	VineCage:FireServer()
+	Vines.cagePose(script.Parent) -- the body moves at once; the vines come when the server says so (VineClient)
 end)

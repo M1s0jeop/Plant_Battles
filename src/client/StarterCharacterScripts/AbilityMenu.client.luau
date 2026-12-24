@@ -2,8 +2,11 @@ local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local RSsvc = game:GetService("ReplicatedStorage")
+local Prog = require(RSsvc:WaitForChild("PlantProgression"))
 
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 local char = script.Parent
 
 -- =====================
@@ -24,25 +27,25 @@ local ALL_ABILITIES = {
         id = "coconut_slam",
         name = "Coconut Slam",
         icon = "🥥",
-        description = "Smash a coconut on nearby enemies. Close range melee attack.",
+        description = "Smash a coconut and wear the halves as gloves. For 5 seconds every basic hit knocks enemies up into the air.",
         color = Color3.fromRGB(220, 150, 40),
-        cooldown = 3,
+        cooldown = 10,
         plant = "Coconut Palm",
     },
     {
         id = "flytrap",
         name = "Venus Flytrap",
         icon = "🌷",
-        description = "Dig underground & emerge to ambush. Spit acid projectiles at range.",
+        description = "Dig underground and burst out under an enemy: the jaws catch and chew them. Then stay a giant flytrap for 5 seconds: slow, but with 100 extra health and huge bites. Weak enemies are swallowed whole.",
         color = Color3.fromRGB(40, 200, 120),
-        cooldown = 6,
+        cooldown = 10,
         plant = "Venus Flytrap",
     },
     {
         id = "banana_surf",
         name = "Banana Surf",
         icon = "🍌",
-        description = "Hop on a rapidly accelerating banana. Rams enemies out of the way.",
+        description = "Surf on a banana that gets faster and faster. It mostly goes straight: lean a little left or right, JUMP to hop, and ram enemies out of the way. Press again to flip off and kick it forward: it bursts in a BANANA SPLIT, harder the faster you were.",
         color = Color3.fromRGB(255, 220, 50),
         cooldown = 6,
         plant = "Banana Tree",
@@ -60,16 +63,16 @@ local ALL_ABILITIES = {
         id = "sunflower_beam",
         name = "Sunflower Beam",
         icon = "🌻",
-        description = "Turn into a sunflower and channel a beam at your cursor. Damage ramps up the longer you stay on a target. Slows you and anyone you hit. Press again to cancel.",
+        description = "Take root as a tall sun tower and melt one target from far away. Hold it in the ring: the longer the beam stays on, the hotter it burns, and big targets melt the fastest. Up close it can hardly focus. Press again to stop.",
         color = Color3.fromRGB(255, 200, 40),
-        cooldown = 5,
+        cooldown = 8,
         plant = "Sunflower",
     },
     {
         id = "sunflower_orbs",
         name = "Sunny Bloom",
         icon = "☀️",
-        description = "Burst into bloom and scatter 3 glowing sun orbs in a ring around you. Walk over one to restore HP and gain a short movement speed boost. Orbs are contested - grab them before enemies do.",
+        description = "Open like a sunflower and slash once in a full circle. Three of the petals are red and gold: each one that sweeps over an enemy gives you the damage it does as health. Stay close to them.",
         color = Color3.fromRGB(255, 225, 80),
         cooldown = 10,
         plant = "Sunflower",
@@ -78,7 +81,7 @@ local ALL_ABILITIES = {
         id = "sunflower_flash",
         name = "Sunflare Flash",
         icon = "🌟",
-        description = "Prime a sunflare grenade, then LMB to lob it (press again to cancel). It bounces and detonates on a fuse, blinding anyone with line of sight who's looking toward it - the more directly they stare at it, the longer they're blinded. CS-style.",
+        description = "Become a shining sunflower for a few seconds. Whoever looks at you sees it getting brighter and brighter until everything turns white. Blinded creatures stagger around helplessly. Press again to stop.",
         color = Color3.fromRGB(255, 245, 150),
         cooldown = 12,
         plant = "Sunflower",
@@ -87,25 +90,25 @@ local ALL_ABILITIES = {
         id = "kiwi_disengage",
         name = "Kiwi Disengage",
         icon = "🥝",
-        description = "Eat a kiwi to forcefully push all nearby enemies away from you.",
+        description = "Burst a kiwi between your hands: everybody around you is pushed away. It also shoots a Kiwi Ball off like a cannonball.",
         color = Color3.fromRGB(150, 255, 50),
         cooldown = 4,
         plant = "Kiwi Vine",
     },
     {
         id = "kiwi_toss",
-        name = "Kiwi Toss",
+        name = "Kiwi Ball",
         icon = "🥝",
-        description = "Lob a kiwi at your cursor that grows bigger the longer and further it flies. Enemies hit get their screen smeared with kiwi slices. Allies (or yourself) hit gain a shield that scales with distance travelled and kiwi size.",
+        description = "Throw a kiwi that swells into a big ball. Hit it with fists or ANY ability to smash it at enemies: every hit makes it bigger, faster and stronger, and it soaks up the power of the plant that hit it. Enemies can hit it back! Press again to make it burst.",
         color = Color3.fromRGB(125, 195, 45),
-        cooldown = 7,
+        cooldown = 9,
         plant = "Kiwi Vine",
     },
     {
         id = "kiwi_orbit",
         name = "Kiwi Orbit",
         icon = "🪐",
-        description = "Summon 3 orbiting kiwis that rotate around you for up to 18 seconds. If an enemy projectile hits or comes near a kiwi, it intercepts and destroys the projectile, popping that kiwi and healing you for +20 HP.",
+        description = "Three big kiwis circle around you and hurt everybody they run into. A projectile that hits one is blocked: that kiwi bursts and makes you run faster for a moment.",
         color = Color3.fromRGB(130, 205, 50),
         cooldown = 10,
         plant = "Kiwi Vine",
@@ -129,21 +132,39 @@ local ALL_ABILITIES = {
         plant = "Spring Onion",
     },
     {
+        id = "onion_meditation",
+        name = "Onion Meditation",
+        icon = "🧘",
+        description = "Channel for 5 seconds in complete stasis: gain 60% damage reduction and total immunity to knockback or movement. An overhead storm cloud showers the area with falling stinky onions that deal heavy direct hit damage and leave lingering stink clouds.",
+        color = Color3.fromRGB(160, 220, 110),
+        cooldown = 18,
+        plant = "Spring Onion",
+    },
+    {
         id = "watermelon_slam",
         name = "Watermelon Slam",
         icon = "🍉",
-        description = "Plummet from the sky with a giant watermelon! Damage, radius, and knockback scale exponentially with drop height.",
+        description = "In the air: swing a giant watermelon and drop like a stone. The further you fall, the bigger the melon and the harder the splash: more damage, more reach, and from high up it knocks everybody away. Land on your own Rodeo melon to burst it as well!",
         color = Color3.fromRGB(255, 100, 100),
-        cooldown = 10,
+        cooldown = 4,
         plant = "Watermelon",
     },
     {
         id = "rolling_melon",
-        name = "Rolling Melon",
+        name = "Melon Rodeo",
         icon = "🍉",
-        description = "Transform into a giant rolling watermelon! You slowly build up massive speed while steering becomes heavier and harder to turn. Ramming an enemy splashes red juice everywhere, deals heavy speed-scaling damage, and launches them high into the air. On hitting someone or a wall, you perform a constant rebound jump up and back.",
+        description = "Ride on top of a giant watermelon! It is heavy to steer, grows as it rolls and squashes enemies flat as pancakes. Jump to spring high into the air: the melon waits for you, and a Watermelon Slam onto it makes it burst. Press again to kick it away like a bowling ball.",
         color = Color3.fromRGB(65, 190, 85),
-        cooldown = 9,
+        cooldown = 14,
+        plant = "Watermelon",
+    },
+    {
+        id = "watermelon_machinegun",
+        name = "Watermelon Minigun",
+        icon = "🍉",
+        description = "Run and gun for 5 seconds. Every seed that hits sticks, and a melon grows out of your enemy until it is ripe and pops on everybody around. The kick is so strong that shooting at the ground lifts you into the air. Press again to stop.",
+        color = Color3.fromRGB(95, 205, 110),
+        cooldown = 14,
         plant = "Watermelon",
     },
     {
@@ -168,9 +189,27 @@ local ALL_ABILITIES = {
         id = "walnut_wall",
         name = "Walnut Wall",
         icon = "🌰",
-        description = "Place a wall of 4 walnuts in front of you - 2 big ones for full cover, 2 small ones you can shoot over. Each nut has its own 300 HP and cracks as it takes damage.",
+        description = "Place a wall of 4 walnuts in front of you - 2 big ones for full cover, 2 small ones you can shoot over. Each nut has its own 300 HP and cracks as it takes damage. Charge through it with Shellbreaker to go bowling!",
         color = Color3.fromRGB(155, 110, 62),
         cooldown = 15,
+        plant = "Walnut",
+    },
+    {
+        id = "walnut_helmet",
+        name = "Walnut Helmet",
+        icon = "⛑️",
+        description = "Two shell halves clap shut on your head and you grow into a GIANT for 8 seconds: +100 health, 55% less damage taken, 35% more damage with everything and longer punches. Projectiles bounce off your head. But you are slow and easy to hit!",
+        color = Color3.fromRGB(165, 120, 68),
+        cooldown = 16,
+        plant = "Walnut",
+    },
+    {
+        id = "walnut_ram",
+        name = "Shellbreaker",
+        icon = "🛡️",
+        description = "Hold to brace behind the siege shield (40% less damage, RMB cancels), release to charge and STEER with the camera. Trees, rocks, cacti and crystals shatter and their pieces fly into your enemies - each one makes the charge longer, faster and harder (up to 6). Your own Walnut Wall turns into bowling nuts (-3s CD). Ram enemies into a cliff to stun them under a rockslide, or press again to stop with a slam. As a giant you charge faster and stay big for 2s longer.",
+        color = Color3.fromRGB(185, 130, 62),
+        cooldown = 13,
         plant = "Walnut",
     },
     {
@@ -180,6 +219,24 @@ local ALL_ABILITIES = {
         description = "Throw a pomegranate grenade in an arc. On impact it splits into seed splinters that scatter and pop one by one in juicy explosions with area damage.",
         color = Color3.fromRGB(175, 20, 45),
         cooldown = 6,
+        plant = "Pomegranate Tree",
+    },
+    {
+        id = "pomegranate_clone",
+        name = "Pomegranate Shadow",
+        icon = "👤",
+        description = "Project a living shadow clone at your aimed spot within 55 studs for 10s (tap for quick-cast or hold to aim). The clone mimics ALL of your abilities from its position. Recast while active to swap places with your clone!",
+        color = Color3.fromRGB(195, 30, 65),
+        cooldown = 14,
+        plant = "Pomegranate Tree",
+    },
+    {
+        id = "ruby_rip",
+        name = "Ruby Rip",
+        icon = "💎",
+        description = "Fire a 5-seed fan of razor ruby arils that pierce enemies and stick in the ground linked by crimson threads (Shadow Clone fires a converging fan too!). Recast within 6.5s to yank all arils back—enemies hit by 3+ returning arils are crystal-rooted!",
+        color = Color3.fromRGB(220, 35, 78),
+        cooldown = 11,
         plant = "Pomegranate Tree",
     },
     {
@@ -213,7 +270,7 @@ local ALL_ABILITIES = {
         id = "coconut_shield",
         name = "Coconut Shield",
         icon = "🛡️",
-        description = "Wrap yourself in a coconut shell that blocks ONE instance of damage of any size. It shatters 0.5s after the first blocked hit, absorbing anything else that lands in that window.",
+        description = "A big coconut snaps shut around you for 8 seconds. It swallows the next hit completely, no matter how strong it is, and bursts.",
         color = Color3.fromRGB(125, 85, 50),
         cooldown = 10,
         plant = "Coconut Palm",
@@ -222,7 +279,7 @@ local ALL_ABILITIES = {
         id = "coconut_cannon",
         name = "Coconut Cannon",
         icon = "💥",
-        description = "Become an immobile mortar with 500 HP. Aim a big reticle anywhere in range with your cursor and fire 3 quick mortar coconuts - each lands fast with a huge 40 dmg blast. LMB or ability key fires.",
+        description = "Set up a palm-wood cannon and aim far away with the mouse. Click fires one of 3 coconuts: 40 damage in the ring, 60 for a bullseye that also wins you an extra coconut. Press the key again to fire YOURSELF. Space leaves.",
         color = Color3.fromRGB(110, 75, 45),
         cooldown = 18,
         plant = "Coconut Palm",
@@ -231,16 +288,34 @@ local ALL_ABILITIES = {
         id = "rose_thorn",
         name = "Rose Thorn",
         icon = "🌹",
-        description = "Strike with a hardened rose thorn dagger. Hit an enemy from directly behind for a massive armor-piercing critical that makes them bleed for 3 seconds.",
+        description = "A quick stab with a hardened rose thorn (15 dmg). A small thorn glints when you are right behind an enemy: now it is a BACKSTAB for 50 dmg that pierces shields and bleeds for 3s. A backstab also hides you in a veil of petals for 1.8s (faster, enemies lose sight of you, your next move ends it) and gives back one Thorn Slash charge. If it kills, Rose Thorn is ready again at once.",
         color = Color3.fromRGB(170, 30, 60),
         cooldown = 4,
+        plant = "Rose Bush",
+    },
+    {
+        id = "thorn_slash",
+        name = "Thorn Slash",
+        icon = "🥀",
+        description = "Stores up to 3 charges (2.6s each, 0.6s sooner for every enemy hit), so you can save them up and use them in quick succession. Two quick cuts that step up to the enemy (12 and 14 dmg), then the finisher: spin around (16 dmg), dash forward and spin again (24 dmg + knock-up). The combo waits 4s for the next cut.",
+        color = Color3.fromRGB(215, 45, 85),
+        cooldown = 3,
+        plant = "Rose Bush",
+    },
+    {
+        id = "petal_waltz",
+        name = "Crimson Waltz",
+        icon = "🌸",
+        description = "Hold to aim or tap: leap back and throw a crimson rose (16 dmg). It marks the enemy it hits (5s) or takes root where it lands (4.5s). Press again within 85 studs to step to it. Behind a marked enemy, perfect for a Rose Thorn backstab, you cut everybody around (24 dmg) and petals cling to the target: your next real hit makes them bloom (28 to 36 dmg around, 3.5s off the cooldown). At a blossom you arrive in a storm of petals (20 dmg + knock-up). Every step gives back one Thorn Slash charge.",
+        color = Color3.fromRGB(235, 50, 105),
+        cooldown = 12,
         plant = "Rose Bush",
     },
     {
         id = "spore_guillotine",
         name = "Spore Guillotine",
         icon = "⚔️",
-        description = "A heavy melee slash that bursts toxic spores in the target's face. Deals DOUBLE damage as a finisher if they're already trapped or stunned (caged, rooted, staggered, flopped, swallowed).",
+        description = "Slash an enemy to plant a mushroom on their head. It grows, faster if they're trapped or in your Mushroom Cloud. Press again to drop a guillotine on it: the riper, the harder it hits. Ripe ones jump to enemies nearby, and a kill resets the cooldown.",
         color = Color3.fromRGB(150, 80, 200),
         cooldown = 6,
         plant = "Mushroom",
@@ -258,7 +333,7 @@ local ALL_ABILITIES = {
         id = "peel_trap",
         name = "Peel Trap",
         icon = "💥",
-        description = "Throw a giant banana peel that lands where you aim. If an enemy steps on it they ragdoll, slide forward in the direction they were moving, and take minor damage.",
+        description = "Throw a giant banana peel that lands where you aim. You carry 3 of them; one comes back every 7 seconds. If an enemy steps on it they ragdoll, slide forward in the direction they were moving, and take minor damage.",
         color = Color3.fromRGB(245, 220, 70),
         cooldown = 7,
         plant = "Banana Tree",
@@ -266,8 +341,8 @@ local ALL_ABILITIES = {
     {
         id = "banana_boomerang",
         name = "Banana Boomerang",
-        icon = "🪃",
-        description = "HOLD to charge, release to throw a spinning banana boomerang. Charging sends it farther (but it takes longer to return). It pierces through enemies and bounces back off terrain. Returns to your hand - no cooldown but the wait for it to come back.",
+        icon = "🍌",
+        description = "HOLD to charge, release to throw a spinning banana boomerang at your mouse. Charging sends it farther (but it takes longer to return). It pierces through enemies and bounces back off terrain. Returns to your hand - no cooldown but the wait for it to come back.",
         color = Color3.fromRGB(235, 205, 60),
         cooldown = 0,
         plant = "Banana Tree",
@@ -275,8 +350,8 @@ local ALL_ABILITIES = {
     {
         id = "flytrap_sentry",
         name = "Flytrap Sentries",
-        icon = "🪴",
-        description = "Summon two Venus flytrap sentries that bite nearby enemies. Each bite damages the enemy, heals you, and extends that sentry's lifespan - keep them fed and they live on. 200 HP each and can be destroyed.",
+        icon = "🌱",
+        description = "Throw two seeds that grow into Venus flytraps. They bite nearby enemies. Each bite heals you and keeps that flytrap alive longer, so keep them fed. 200 HP each and can be destroyed.",
         color = Color3.fromRGB(96, 188, 76),
         cooldown = 14,
         plant = "Venus Flytrap",
@@ -285,7 +360,7 @@ local ALL_ABILITIES = {
         id = "acid_puddle",
         name = "Digestive Dissolve",
         icon = "🧪",
-        description = "Spit a pool of corrosive digestive acid where you aim. Enemies standing in it take rapid damage over time, are slowed to half speed, and have their armor broken (shreds shields and pierces through defenses).",
+        description = "Spit a pool of digestive acid where you aim. Enemies in it dissolve, are slowed to half speed and lose their armor. At the end, or when you press the key again, the whole pool snaps shut like a giant flytrap.",
         color = Color3.fromRGB(120, 220, 60),
         cooldown = 9,
         plant = "Venus Flytrap",
@@ -294,8 +369,7 @@ local ALL_ABILITIES = {
 
 local MAX_SLOTS = 4
 local SLOT_KEYS = {"Q", "E", "R", "F"}
-local equipped = {}
-equipped[1] = "vine_grapple"
+local equipped = (_G.EquippedAbilities and next(_G.EquippedAbilities) ~= nil) and _G.EquippedAbilities or { [1] = "vine_grapple" }
 
 _G.EquippedAbilities = equipped
 _G.AbilityRegistry = ALL_ABILITIES
@@ -305,8 +379,50 @@ end
 
 _G.MenuOpen = false
 
+-- Destroy any stale ScreenGuis from previous life so respawns never stack duplicates
+for _, oldName in ipairs({ "AbilityMenuGui", "AbilitiesBottomUI" }) do
+    local old = playerGui:FindFirstChild(oldName)
+    if old then old:Destroy() end
+end
+
+local UI = require(RSsvc:WaitForChild("PlantUIKit"))
+local P = UI.Palette
+
+local RARITY_COLORS = {
+    Common = Color3.fromRGB(92, 226, 122),
+    Rare = Color3.fromRGB(72, 184, 255),
+    Legendary = Color3.fromRGB(255, 198, 48),
+}
+
+-- Skills menu colours: garden (permanent) and Christmas. Switch with MENU_SEASON in PlantUIKit.
+local XMAS = UI.Season == "Christmas"
+local rgb = Color3.fromRGB
+local MT
+if XMAS then
+    MT = {
+        header = P.CrimsonFace, headerLip = P.CrimsonLip,
+        body = rgb(222, 240, 255), hint = rgb(60, 84, 132),
+        rail = rgb(255, 80, 78), railLip = rgb(168, 26, 56),
+        tray = rgb(52, 96, 158), empty = rgb(38, 74, 130), emptyText = rgb(190, 220, 255),
+        footer = rgb(38, 74, 130), scroll = P.White, lockMix = rgb(70, 92, 136),
+    }
+elseif UI.Doubled then
+    MT = {
+        header = P.EmeraldFace, headerLip = P.EmeraldLip,
+        body = P.CreamTop, hint = rgb(132, 84, 52),
+        rail = P.BarkTop, railLip = P.BarkLip,
+        tray = rgb(134, 82, 56), empty = rgb(104, 60, 44), emptyText = rgb(240, 206, 164),
+        footer = rgb(104, 60, 44), scroll = P.GoldFace, lockMix = rgb(92, 84, 98),
+    }
+end
+
+-- Locked cards keep a faded version of their plant's colour (flat grey in Classic)
+local function lockedColor(ab)
+    return ab.color:Lerp(MT.lockMix, 0.45)
+end
+
 -- =====================
--- MENU GUI
+-- MENU GUI (CLASSIC CARTOON OVERHANGING LOADOUT)
 -- =====================
 local menuOpen = false
 
@@ -315,141 +431,243 @@ gui.Name = "AbilityMenuGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = player.PlayerGui
+gui.DisplayOrder = 40
+gui.Parent = playerGui
 
--- =====================
--- MAIN MENU OVERLAY
--- =====================
 local overlay = Instance.new("Frame")
-overlay.Size = UDim2.new(1,0,1,0)
-overlay.BackgroundColor3 = Color3.fromRGB(0,0,0)
-overlay.BackgroundTransparency = 0.5
+overlay.Size = UDim2.new(1, 0, 1, 0)
+overlay.BackgroundColor3 = Color3.fromRGB(10, 16, 13)
+overlay.BackgroundTransparency = 0.45
 overlay.BorderSizePixel = 0
 overlay.Visible = false
 overlay.ZIndex = 50
 overlay.Parent = gui
 
-local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 800, 0, 580)
-panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.new(0.5, 0, 0.5, -45)
-panel.BackgroundColor3 = Color3.fromRGB(18, 22, 18)
-panel.BackgroundTransparency = 0.05
-panel.BorderSizePixel = 0
-panel.ZIndex = 51
-panel.Parent = overlay
-Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 16)
--- scale the whole panel down on small screens so it never clips off-edge,
--- and stays centered + consistent at any resolution
-local panelScale = Instance.new("UIScale")
-panelScale.Parent = panel
-local function fitPanel()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local vp = cam.ViewportSize
-    local sx = (vp.X - 40) / 800
-    local sy = (vp.Y - 40) / 640
-    panelScale.Scale = math.clamp(math.min(sx, sy, 1), 0.45, 1)
+local modal = UI.makeModalWindow(overlay, {
+    name = "LoadoutModal",
+    title = "PLANT LOADOUT",
+    headerIcon = UI.Icons.skills,
+    width = 740,
+    height = 508,
+    position = UDim2.new(0.5, 0, 0.43, 0),
+    headerFaceColor = MT and MT.header or P.EmeraldFace,
+    headerLipColor = MT and MT.headerLip or P.EmeraldLip,
+    bodyTopColor = MT and MT.body,
+    bodyBotColor = MT and MT.body,
+    theme = "forest",
+    maxScaleHeightMargin = 140,
+    showLeaf = false,
+    titleSize = 24,
+    scaleMult = UI.getSettings().menuScale,
+    zIndex = 51,
+})
+
+local panel = modal.outer
+local body = modal.body
+local closeBtn = modal.closeBtn
+local headerFace = modal.headerFace
+local bz = body.ZIndex + 1
+
+local function getPlantIcon(plantName)
+    return (plantName and UI.PlantIcons[plantName]) or UI.Icons.skills
 end
-fitPanel()
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitPanel)
 
-local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = Color3.fromRGB(50, 180, 50)
-panelStroke.Thickness = 2
-panelStroke.Transparency = 0.3
-panelStroke.Parent = panel
+local function getAbilityIcon(ab)
+    return UI.AbilityIcons[ab.id] or getPlantIcon(ab.plant)
+end
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 50)
-title.Position = UDim2.new(0, 0, 0, 10)
-title.BackgroundTransparency = 1
-title.Text = "🌱  ABILITY LOADOUT  🌱"
-title.TextScaled = true
-title.Font = Enum.Font.GothamBold
-title.TextColor3 = Color3.fromRGB(80, 255, 80)
-title.ZIndex = 52
-title.Parent = panel
+if not UI.Doubled then UI.addLeafSprig(headerFace, UDim2.new(0.5, -126, 0.5, 0), Vector2.new(0.5, 0.5), 0.95, false, headerFace.ZIndex + 2) end
 
-local subtitle = Instance.new("TextLabel")
-subtitle.Size = UDim2.new(1, 0, 0, 20)
-subtitle.Position = UDim2.new(0, 0, 0, 55)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "Click ability to equip. Click equipped slot to unequip."
-subtitle.TextScaled = true
-subtitle.Font = Enum.Font.Gotham
-subtitle.TextColor3 = Color3.fromRGB(150, 180, 150)
-subtitle.ZIndex = 52
-subtitle.Parent = panel
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 40, 0, 40)
-closeBtn.Position = UDim2.new(1, -50, 0, 10)
-closeBtn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
-closeBtn.BorderSizePixel = 0
-closeBtn.Text = "✕"
-closeBtn.TextScaled = true
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-closeBtn.ZIndex = 53
-closeBtn.Parent = panel
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 8)
+local subHint = Instance.new("TextLabel", body)
+subHint.Size = UDim2.new(1, -40, 0, 18)
+subHint.AnchorPoint = Vector2.new(0.5, 0)
+subHint.Position = UDim2.new(0.5, 0, 0, UI.Doubled and 42 or 40)
+subHint.BackgroundTransparency = 1
+subHint.Text = "Click any ability card below to equip  •  Click an active slot to clear  •  Press [M] to close"
+subHint.TextSize = 11
+subHint.Font = UI.FontBody
+subHint.TextColor3 = MT and MT.hint or P.MutedText
+subHint.ZIndex = bz
+subHint.Visible = not MT -- the slots use this space in the new looks
 
 -- =====================
--- EQUIPPED SLOTS
+-- EQUIPPED ACTION SLOTS (4 COMPACT 3D SLOTS)
 -- =====================
-local slotsLabel = Instance.new("TextLabel")
-slotsLabel.Size = UDim2.new(0, 200, 0, 25)
-slotsLabel.Position = UDim2.new(0.5, -100, 0, 85)
-slotsLabel.BackgroundTransparency = 1
-slotsLabel.Text = "⚔️  EQUIPPED SLOTS"
-slotsLabel.TextScaled = true
-slotsLabel.Font = Enum.Font.GothamBold
-slotsLabel.TextColor3 = Color3.fromRGB(200, 220, 200)
-slotsLabel.ZIndex = 52
-slotsLabel.Parent = panel
-
-local slotsContainer = Instance.new("Frame")
-slotsContainer.Size = UDim2.new(0, 500, 0, 90)
-slotsContainer.Position = UDim2.new(0.5, -250, 0, 115)
+local slotsContainer = Instance.new("Frame", body)
+slotsContainer.Size = UDim2.new(0, 504, 0, 74)
+slotsContainer.AnchorPoint = Vector2.new(0.5, 0)
+slotsContainer.Position = UDim2.new(0.5, 0, 0, MT and 49 or 58)
 slotsContainer.BackgroundTransparency = 1
-slotsContainer.ZIndex = 52
-slotsContainer.Parent = panel
+slotsContainer.ZIndex = bz + 1
+
+if MT then
+    -- Plank behind the equipped slots (candy cane stripes at Christmas)
+    local rail = Instance.new("Frame", body)
+    rail.Name = "SlotRail"
+    rail.Size = UDim2.new(0, 620, 0, 42)
+    rail.AnchorPoint = Vector2.new(0.5, 0.5)
+    rail.Position = UDim2.new(0.5, 0, 0, 86)
+    rail.BackgroundColor3 = MT.railLip
+    rail.BorderSizePixel = 0
+    rail.ZIndex = bz
+    UI.addCorner(rail, 12)
+    UI.addStroke(rail, 2.8, P.Ink)
+    local railFace = Instance.new("Frame", rail)
+    railFace.Size = UDim2.new(1, 0, 1, -5)
+    railFace.BackgroundColor3 = P.White
+    railFace.BorderSizePixel = 0
+    railFace.ZIndex = bz + 1
+    UI.addCorner(railFace, 12)
+    local railGrad = Instance.new("UIGradient", railFace)
+    railGrad.Color = ColorSequence.new(MT.rail)
+    if XMAS then
+        -- Only the ends show beside the slots, so each end gets its own set of stripes
+        local keys = { ColorSequenceKeypoint.new(0, MT.rail) }
+        for k = 1, 7 do
+            local a, b = k / 8, k % 2 == 1
+            table.insert(keys, ColorSequenceKeypoint.new(a, b and MT.rail or P.White))
+            table.insert(keys, ColorSequenceKeypoint.new(a + 0.004, b and P.White or MT.rail))
+        end
+        table.insert(keys, ColorSequenceKeypoint.new(1, P.White))
+        for side = 0, 1 do
+            local stripes = Instance.new("Frame", railFace)
+            stripes.Size = UDim2.new(0, 92, 1, 0)
+            stripes.AnchorPoint = Vector2.new(side, 0)
+            stripes.Position = UDim2.fromScale(side, 0)
+            stripes.BackgroundColor3 = P.White
+            stripes.BorderSizePixel = 0
+            stripes.ZIndex = bz + 2
+            UI.addCorner(stripes, 12)
+            local g = Instance.new("UIGradient", stripes)
+            g.Rotation = 35
+            g.Color = ColorSequence.new(keys)
+        end
+    end
+    -- Nail heads at both ends
+    for _, x in ipairs(XMAS and {} or { 0.04, 0.96 }) do
+        local nail = Instance.new("Frame", railFace)
+        nail.Size = UDim2.fromOffset(9, 9)
+        nail.AnchorPoint = Vector2.new(0.5, 0.5)
+        nail.Position = UDim2.fromScale(x, 0.5)
+        nail.BackgroundColor3 = P.GoldFace
+        nail.BorderSizePixel = 0
+        nail.ZIndex = bz + 2
+        UI.addCorner(nail, 5)
+        UI.addStroke(nail, 2, P.Ink)
+    end
+end
+
+local slotsLayout = Instance.new("UIListLayout", slotsContainer)
+slotsLayout.FillDirection = Enum.FillDirection.Horizontal
+slotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+slotsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+slotsLayout.Padding = UDim.new(0, 10)
 
 local slotFrames = {}
 for i = 1, MAX_SLOTS do
     local sf = Instance.new("TextButton")
-    sf.Size = UDim2.new(0, 110, 0, 85)
-    sf.Position = UDim2.new(0, (i-1) * 125, 0, 0)
-    sf.BackgroundColor3 = Color3.fromRGB(30, 35, 30)
-    sf.BackgroundTransparency = 0.2
-    sf.BorderSizePixel = 0; sf.Text = ""; sf.ZIndex = 53
-    sf.AutoButtonColor = false; sf.Parent = slotsContainer
-    Instance.new("UICorner", sf).CornerRadius = UDim.new(0, 10)
+    sf.Name = "LoadoutSlot" .. i
+    sf.Size = UDim2.new(0, 116, 0, 70)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.Text = ""
+    sf.ZIndex = bz
+    sf.AutoButtonColor = false
+    sf.Parent = slotsContainer
 
-    local ss = Instance.new("UIStroke")
-    ss.Color = Color3.fromRGB(60, 80, 60); ss.Thickness = 2; ss.Parent = sf
+    local shell = Instance.new("Frame", sf)
+    shell.Size = UDim2.new(1, 0, 1, 0)
+    shell.BackgroundColor3 = P.ForestWell
+    shell.BorderSizePixel = 0
+    shell.ZIndex = bz
+    UI.addCorner(shell, 12)
+    UI.addStroke(shell, 2.8, P.Ink)
 
-    local sk = Instance.new("TextLabel")
-    sk.Name = "KeyLabel"; sk.Size = UDim2.new(0,28,0,22)
-    sk.Position = UDim2.new(0,5,0,5)
-    sk.BackgroundColor3 = Color3.fromRGB(20,20,20); sk.BackgroundTransparency = 0.3
-    sk.BorderSizePixel = 0; sk.Text = SLOT_KEYS[i]; sk.TextScaled = true
-    sk.Font = Enum.Font.GothamBold; sk.TextColor3 = Color3.fromRGB(200,200,200)
-    sk.ZIndex = 54; sk.Parent = sf
-    Instance.new("UICorner", sk).CornerRadius = UDim.new(0, 4)
+    local face = Instance.new("Frame", shell)
+    face.Size = UDim2.new(1, 0, 1, -4)
+    face.BackgroundColor3 = P.White
+    face.BorderSizePixel = 0
+    face.ZIndex = bz + 1
+    UI.addCorner(face, 12)
+    local grad = UI.addVerticalGradient(face, P.ForestRow, P.ForestWell)
+    local gloss = UI.addGloss(face, 0.38, 0.72, 12)
+    gloss.Visible = false
 
-    local si = Instance.new("TextLabel")
-    si.Name = "Icon"; si.Size = UDim2.new(1,0,0.5,0)
-    si.Position = UDim2.new(0,0,0.05,0); si.BackgroundTransparency = 1
-    si.Text = "—"; si.TextScaled = true; si.TextColor3 = Color3.fromRGB(80,80,80)
-    si.ZIndex = 54; si.Parent = sf
+    local sk = Instance.new("TextLabel", face)
+    sk.Name = "KeyLabel"
+    sk.Size = UDim2.new(0, 22, 0, 18)
+    sk.Position = UDim2.new(0, 5, 0, 4)
+    sk.BackgroundColor3 = P.SlateFace
+    sk.BorderSizePixel = 0
+    sk.Text = SLOT_KEYS[i]
+    sk.TextSize = 11
+    sk.Font = UI.FontDisplay
+    sk.TextColor3 = P.White
+    sk.ZIndex = bz + 4
+    UI.addCorner(sk, 5)
+    UI.addStroke(sk, 1.8, P.Ink)
+    UI.addTextStroke(sk, 1.5, P.Ink)
 
-    local sn = Instance.new("TextLabel")
-    sn.Name = "NameLabel"; sn.Size = UDim2.new(1,0,0.25,0)
-    sn.Position = UDim2.new(0,0,0.65,0); sn.BackgroundTransparency = 1
-    sn.Text = "Empty"; sn.TextScaled = true; sn.Font = Enum.Font.GothamBold
-    sn.TextColor3 = Color3.fromRGB(80,80,80); sn.ZIndex = 54; sn.Parent = sf
+    local clearBadge = Instance.new("TextLabel", face)
+    clearBadge.Name = "ClearBadge"
+    clearBadge.Size = UDim2.new(0, 18, 0, 18)
+    clearBadge.AnchorPoint = Vector2.new(1, 0)
+    clearBadge.Position = UDim2.new(1, -5, 0, 4)
+    clearBadge.BackgroundColor3 = P.CrimsonFace
+    clearBadge.BorderSizePixel = 0
+    clearBadge.Text = "X"
+    clearBadge.TextSize = 11
+    clearBadge.Font = UI.FontDisplay
+    clearBadge.TextColor3 = P.White
+    clearBadge.Visible = false
+    clearBadge.ZIndex = bz + 4
+    UI.addCorner(clearBadge, 5)
+    UI.addStroke(clearBadge, 1.8, P.Ink)
+    UI.addTextStroke(clearBadge, 1.5, P.Ink)
+
+    local iconImg = UI.makeIcon(
+        face,
+        "",
+        UDim2.new(0, 32, 0, 32),
+        UDim2.new(0.5, 0, 0, 10),
+        Vector2.new(0.5, 0),
+        bz + 4
+    )
+    iconImg.Visible = false
+
+    local si = Instance.new("TextLabel", face)
+    si.Name = "Icon"
+    si.Size = UDim2.new(1, 0, 0, 28)
+    si.Position = UDim2.new(0, 0, 0, 10)
+    si.BackgroundTransparency = 1
+    si.Text = "—"
+    si.TextSize = 22
+    si.TextColor3 = P.MutedText
+    si.ZIndex = bz + 4
+
+    local sn = Instance.new("TextLabel", face)
+    sn.Name = "NameLabel"
+    sn.Size = UDim2.new(1, -10, 0, 22)
+    sn.AnchorPoint = Vector2.new(0.5, 1)
+    sn.Position = UDim2.new(0.5, 0, 1, -3)
+    sn.BackgroundTransparency = 1
+    sn.Text = "EMPTY"
+    sn.TextScaled = true
+    sn.TextWrapped = true
+    sn.Font = UI.FontDisplay
+    sn.TextColor3 = P.MutedText
+    sn.ZIndex = bz + 4
+    local snStroke = UI.addTextStroke(sn, 1.8, P.Ink)
+    local snc = Instance.new("UITextSizeConstraint", sn)
+    snc.MaxTextSize = 12
+    snc.MinTextSize = 8
+
+    sf.MouseEnter:Connect(function()
+        TweenService:Create(sf, TweenInfo.new(0.1), { Size = UDim2.new(0, 120, 0, 72) }):Play()
+    end)
+    sf.MouseLeave:Connect(function()
+        TweenService:Create(sf, TweenInfo.new(0.1), { Size = UDim2.new(0, 116, 0, 70) }):Play()
+    end)
 
     sf.MouseButton1Click:Connect(function()
         if equipped[i] then
@@ -458,76 +676,117 @@ for i = 1, MAX_SLOTS do
         end
     end)
 
-    slotFrames[i] = {frame=sf, stroke=ss, icon=si, name=sn}
+    slotFrames[i] = {
+        frame = sf, shell = shell, face = face, grad = grad, gloss = gloss,
+        keyLabel = sk, icon = si, iconImg = iconImg, name = sn, nameStroke = snStroke, clearBadge = clearBadge,
+        lastAid = "__INIT__",
+    }
 end
 
 -- =====================
--- ABILITY CARDS
+-- ABILITY CARDS & LIVE PREVIEW BAR
 -- =====================
-local abLabel = Instance.new("TextLabel")
-abLabel.Size = UDim2.new(0, 250, 0, 25)
-abLabel.Position = UDim2.new(0.5, -125, 0, 220)
-abLabel.BackgroundTransparency = 1
-abLabel.Text = "🌿  AVAILABLE ABILITIES"
-abLabel.TextScaled = true; abLabel.Font = Enum.Font.GothamBold
-abLabel.TextColor3 = Color3.fromRGB(200, 220, 200)
-abLabel.ZIndex = 52; abLabel.Parent = panel
-
-local abContainer = Instance.new("ScrollingFrame")
-abContainer.Size = UDim2.new(1, -16, 1, -22)
-abContainer.Position = UDim2.new(0, 8, 0, 14)
--- inner background box framing the whole scroll/ability area.
--- It is a STATIC viewport frame: cards scroll within it, and it clips them so
--- nothing renders outside the box. The background is always behind the cards
--- no matter how far you scroll.
-local abBg = Instance.new("Frame")
+local abBg = Instance.new("Frame", body)
 abBg.Name = "AbilityAreaBG"
-abBg.Size = UDim2.new(0, 760, 0, 320)
-abBg.Position = UDim2.new(0, 20, 0, 256)
-abBg.BackgroundColor3 = Color3.fromRGB(12, 16, 12)
-abBg.BackgroundTransparency = 0.15
+abBg.Size = UDim2.new(0, 704, 0, 274)
+abBg.AnchorPoint = Vector2.new(0.5, 0)
+abBg.Position = UDim2.new(0.5, 0, 0, 138)
+abBg.BackgroundColor3 = P.ForestWell
 abBg.BorderSizePixel = 0
 abBg.ClipsDescendants = true
-abBg.ZIndex = 52
-abBg.Parent = panel
-Instance.new("UICorner", abBg).CornerRadius = UDim.new(0, 14)
-local abBgStroke = Instance.new("UIStroke")
-abBgStroke.Color = Color3.fromRGB(60, 90, 55)
-abBgStroke.Thickness = 2
-abBgStroke.Transparency = 0.4
-abBgStroke.Parent = abBg
+abBg.ZIndex = bz
+UI.addCorner(abBg, 14)
+UI.addStroke(abBg, 2.8, P.Ink)
+if MT then abBg.BackgroundColor3 = MT.tray end
+
+local abContainer = Instance.new("ScrollingFrame", abBg)
+abContainer.Size = UDim2.new(1, -10, 1, -10)
+abContainer.Position = UDim2.new(0, 5, 0, 5)
 abContainer.BackgroundTransparency = 1
 abContainer.BorderSizePixel = 0
-abContainer.ZIndex = 52
+abContainer.ZIndex = bz + 1
 abContainer.ScrollBarThickness = 6
-abContainer.ScrollBarImageColor3 = Color3.fromRGB(80, 200, 80)
+abContainer.ScrollBarImageColor3 = MT and MT.scroll or P.EmeraldFace
 abContainer.ScrollingDirection = Enum.ScrollingDirection.Y
 abContainer.AutomaticCanvasSize = Enum.AutomaticSize.Y
 abContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
-abContainer.Parent = abBg
 
-local abGrid = Instance.new("UIGridLayout")
-abGrid.CellSize = UDim2.new(0, 148, 0, 172)
-abGrid.CellPadding = UDim2.new(0, 8, 0, 12)
+-- Bottom live Preview Bar inside Loadout
+local previewFooter = Instance.new("Frame", body)
+previewFooter.Name = "AbilityPreviewFooter"
+previewFooter.Size = UDim2.new(0, 704, 0, 46)
+previewFooter.AnchorPoint = Vector2.new(0.5, 1)
+previewFooter.Position = UDim2.new(0.5, 0, 1, -12)
+previewFooter.BackgroundColor3 = P.ForestWell
+previewFooter.BorderSizePixel = 0
+previewFooter.ZIndex = bz
+UI.addCorner(previewFooter, 12)
+local footerStroke = UI.addStroke(previewFooter, 2.6, P.Ink)
+if MT then previewFooter.BackgroundColor3 = MT.footer end
+
+local previewTitlePill = Instance.new("Frame", previewFooter)
+previewTitlePill.Size = UDim2.new(0, 212, 1, -10)
+previewTitlePill.Position = UDim2.new(0, 5, 0, 5)
+previewTitlePill.BackgroundColor3 = P.EmeraldFace
+previewTitlePill.BorderSizePixel = 0
+previewTitlePill.ZIndex = bz + 1
+UI.addCorner(previewTitlePill, 9)
+UI.addStroke(previewTitlePill, 2, P.Ink)
+
+local previewIconImg = UI.makeIcon(
+    previewTitlePill,
+    UI.Icons.skills,
+    UDim2.new(0, 18, 0, 18),
+    UDim2.new(0, 7, 0.5, 0),
+    Vector2.new(0, 0.5),
+    bz + 2
+)
+
+local previewTitleLbl = Instance.new("TextLabel", previewTitlePill)
+previewTitleLbl.Size = UDim2.new(1, -34, 1, -4)
+previewTitleLbl.Position = UDim2.new(0, 28, 0, 2)
+previewTitleLbl.BackgroundTransparency = 1
+previewTitleLbl.Text = "INSPECT ABILITY"
+previewTitleLbl.TextScaled = true
+previewTitleLbl.Font = UI.FontDisplay
+previewTitleLbl.TextColor3 = P.White
+previewTitleLbl.ZIndex = bz + 2
+UI.addTextStroke(previewTitleLbl, 2, P.Ink)
+Instance.new("UITextSizeConstraint", previewTitleLbl).MaxTextSize = 14
+
+local previewDescLbl = Instance.new("TextLabel", previewFooter)
+previewDescLbl.Size = UDim2.new(1, XMAS and -262 or -234, 1, -8)
+previewDescLbl.Position = UDim2.new(0, 224, 0, 4)
+previewDescLbl.BackgroundTransparency = 1
+previewDescLbl.Text = "Hover over any ability card above to preview its mechanics, cooldown & combo synergy!"
+previewDescLbl.TextScaled = true
+previewDescLbl.TextWrapped = true
+previewDescLbl.TextXAlignment = Enum.TextXAlignment.Left
+previewDescLbl.Font = UI.FontBody
+previewDescLbl.TextColor3 = P.CreamText
+previewDescLbl.ZIndex = bz + 1
+local pdc = Instance.new("UITextSizeConstraint", previewDescLbl)
+pdc.MaxTextSize = 12
+pdc.MinTextSize = 9
+
+local abGrid = Instance.new("UIGridLayout", abContainer)
+abGrid.CellSize = UDim2.new(0, 158, 0, 148)
+abGrid.CellPadding = UDim2.new(0, 10, 0, 10)
 abGrid.FillDirection = Enum.FillDirection.Horizontal
-abGrid.FillDirectionMaxCells = 4   -- 1 plant-marker + 3 ability cards per row
+abGrid.FillDirectionMaxCells = 4
 abGrid.SortOrder = Enum.SortOrder.LayoutOrder
 abGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
-abGrid.Parent = abContainer
--- top/side padding inside the scroll canvas so the first row's card border
--- isn't clipped by the box edge, and cards don't hug the scrollbar
-local abInnerPad = Instance.new("UIPadding")
+
+local abInnerPad = Instance.new("UIPadding", abContainer)
 abInnerPad.PaddingTop = UDim.new(0, 10)
+abInnerPad.PaddingBottom = UDim.new(0, 10)
 abInnerPad.PaddingLeft = UDim.new(0, 6)
 abInnerPad.PaddingRight = UDim.new(0, 6)
-abInnerPad.Parent = abContainer
 
--- Build a plant-grouped ordering so abilities from the same plant sit together.
--- Plants appear in the order they first show up in ALL_ABILITIES; within a plant,
--- abilities keep their original relative order.
-local plantOrder = {}      -- list of plant names in first-seen order
+-- Plant family grouping
+local plantOrder = {}
 local plantSeen = {}
-local byPlant = {}         -- plant -> { ability, ability, ... }
+local byPlant = {}
 for _, ab in ipairs(ALL_ABILITIES) do
     local plant = ab.plant or "Other"
     if not plantSeen[plant] then
@@ -537,13 +796,12 @@ for _, ab in ipairs(ALL_ABILITIES) do
     end
     table.insert(byPlant[plant], ab)
 end
-local groupedLayout = {}   -- ability.id -> layout index (grouped by plant)
--- a representative emoji + color per plant, taken from its first ability
-local plantInfo = {}       -- plant -> {emoji, color}
+local groupedLayout = {}
+local plantInfo = {}
 local PLANT_EMOJI = {
     ["Vine Plant"] = "\u{1F33F}",
     ["Coconut Palm"] = "\u{1F965}",
-    ["Venus Flytrap"] = "\u{1FAB4}",
+    ["Venus Flytrap"] = "\u{1F337}",
     ["Banana Tree"] = "\u{1F34C}",
     ["Tomato Plant"] = "\u{1F345}",
     ["Mushroom"] = "\u{1F344}",
@@ -556,117 +814,232 @@ local PLANT_EMOJI = {
     ["Spring Onion"] = "\u{1F9C5}",
     ["Watermelon"] = "\u{1F349}",
 }
--- each plant gets its own ROW: [marker][ability][ability][ability] = 4 cells.
--- LayoutOrder is assigned in blocks of 4 so families never share a row.
 local rowIndex = 0
 local abilityStage = {}
 for _, plant in ipairs(plantOrder) do
     local base = rowIndex * 4
     plantInfo[plant] = {
         emoji = PLANT_EMOJI[plant] or "\u{1F331}",
-        color = (byPlant[plant][1] and byPlant[plant][1].color) or Color3.fromRGB(120,200,120),
-        layout = base + 1,   -- the marker cell sits first in the row
+        color = (byPlant[plant][1] and byPlant[plant][1].color) or Color3.fromRGB(92, 220, 110),
+        layout = base + 1,
     }
     for i, ab in ipairs(byPlant[plant]) do
-        groupedLayout[ab.id] = base + 1 + i   -- abilities fill cells 2,3,4 of the row
+        groupedLayout[ab.id] = base + 1 + i
         abilityStage[ab.id] = i
     end
     rowIndex = rowIndex + 1
 end
 
--- create the plant marker cells (one per family, leading each row)
+local cz = abContainer.ZIndex + 1
+
+-- Plant Family Marker Cells (Colorful 3D Checkered Toy-Cards)
 for plant, info in pairs(plantInfo) do
-    local marker = Instance.new("Frame")
+    local pData = Prog.PLANTS and Prog.PLANTS[plant]
+    local rarity = (pData and pData.rarity) or "Common"
+    local rCol = RARITY_COLORS[rarity] or info.color
+
+    local marker = Instance.new("Frame", abContainer)
     marker.Name = "PlantMarker_" .. plant
     marker.LayoutOrder = info.layout
-    marker.BackgroundColor3 = Color3.fromRGB(20, 26, 20)
-    marker.BackgroundTransparency = 0.25
+    marker.BackgroundColor3 = UI.darken(info.color, 0.56)
     marker.BorderSizePixel = 0
-    marker.ZIndex = 53
-    marker.Parent = abContainer
-    Instance.new("UICorner", marker).CornerRadius = UDim.new(0, 12)
-    local ms = Instance.new("UIStroke")
-    ms.Color = info.color; ms.Thickness = 2; ms.Transparency = 0.2; ms.Parent = marker
+    marker.ZIndex = cz
+    UI.addCorner(marker, 14)
+    UI.addStroke(marker, 3, P.Ink)
 
-    local me = Instance.new("TextLabel")
-    me.Size = UDim2.new(1, 0, 0, 90); me.Position = UDim2.new(0, 0, 0, 35)
-    me.BackgroundTransparency = 1; me.Text = info.emoji; me.TextScaled = true
-    me.ZIndex = 54; me.Parent = marker
+    local mFace = Instance.new("Frame", marker)
+    mFace.Size = UDim2.new(1, 0, 1, -5)
+    mFace.BackgroundColor3 = P.White
+    mFace.BorderSizePixel = 0
+    mFace.ZIndex = cz + 1
+    UI.addCorner(mFace, 14)
+    UI.addVerticalGradient(mFace, UI.lighten(info.color, 0.14), info.color)
+    UI.addCheckerPattern(mFace, 4, 5, 0.88, 14, cz + 2)
+    UI.addGloss(mFace, 0.34, 0.72, 14)
 
-    local mn = Instance.new("TextLabel")
-    mn.Size = UDim2.new(1, -10, 0, 44); mn.Position = UDim2.new(0, 5, 0, 130)
-    mn.BackgroundTransparency = 1; mn.Text = plant; mn.TextScaled = true
-    mn.TextWrapped = true; mn.Font = Enum.Font.GothamBold; mn.TextColor3 = info.color
-    mn.ZIndex = 54; mn.Parent = marker
+    local rarityPill = Instance.new("TextLabel", mFace)
+    rarityPill.Size = UDim2.new(0, 96, 0, 20)
+    rarityPill.AnchorPoint = Vector2.new(0.5, 0)
+    rarityPill.Position = UDim2.new(0.5, 0, 0, 9)
+    rarityPill.BackgroundColor3 = P.ForestWell
+    rarityPill.BorderSizePixel = 0
+    rarityPill.Text = string.upper(rarity)
+    rarityPill.TextSize = 11
+    rarityPill.Font = UI.FontDisplay
+    rarityPill.TextColor3 = rCol
+    rarityPill.ZIndex = cz + 4
+    UI.addCorner(rarityPill, 7)
+    UI.addStroke(rarityPill, 2, P.Ink)
+    UI.addTextStroke(rarityPill, 1.6, P.Ink)
+
+    UI.makeIcon(
+        mFace,
+        getPlantIcon(plant),
+        UDim2.new(0, 56, 0, 56),
+        UDim2.new(0.5, 0, 0, 32),
+        Vector2.new(0.5, 0),
+        cz + 4
+    )
+
+    local mn = Instance.new("TextLabel", mFace)
+    mn.Size = UDim2.new(1, -14, 0, 44)
+    mn.Position = UDim2.new(0, 7, 0, 92)
+    mn.BackgroundTransparency = 1
+    mn.Text = string.upper(plant)
+    mn.TextScaled = true
+    mn.TextWrapped = true
+    mn.Font = UI.FontDisplay
+    mn.TextColor3 = P.White
+    mn.ZIndex = cz + 4
+    UI.addTextStroke(mn, 2.2, P.Ink)
+    local mnc = Instance.new("UITextSizeConstraint", mn)
+    mnc.MaxTextSize = 15
+    mnc.MinTextSize = 10
 end
 
 -- ===== Garden unlock state =====
--- abilities are LOCKED until unlocked by planting+growing their plant in the garden (starter ability unlocked by default).
-local unlockedSet = { ["vine_grapple"] = true }   -- [abilityId] = true once unlocked
-local lockCards = {}     -- [abilityId] = { card, statusLabel, overlay, ab, stroke, stageNum }
+local unlockedSet = { ["vine_grapple"] = true }
+local lockCards = {}
 local function isLocked(ab)
     return not unlockedSet[ab.id]
 end
 
+local LOCKED_TOP = UI.Doubled and Color3.fromRGB(104, 138, 130) or Color3.fromRGB(70, 86, 82)
+local LOCKED_BOT = UI.Doubled and LOCKED_TOP or Color3.fromRGB(48, 62, 58)
+local LOCKED_LIP = UI.Doubled and Color3.fromRGB(58, 82, 80) or Color3.fromRGB(30, 42, 38)
+
 local abilityCards = {}
 for idx, ab in ipairs(ALL_ABILITIES) do
-    local card = Instance.new("TextButton")
-    card.LayoutOrder = groupedLayout[ab.id] or (idx + 9000)
-    card.BackgroundColor3 = Color3.fromRGB(25, 30, 25)
-    card.BackgroundTransparency = 0.1; card.BorderSizePixel = 0
-    card.Text = ""; card.ZIndex = 53; card.AutoButtonColor = false
-    card.Parent = abContainer
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-
-    local cs = Instance.new("UIStroke")
-    cs.Color = ab.color; cs.Thickness = 2
-    cs.Transparency = isLocked(ab) and 0.7 or 0; cs.Parent = card
-
-    local ci = Instance.new("TextLabel")
-    ci.Size = UDim2.new(1,0,0,50); ci.Position = UDim2.new(0,0,0,10)
-    ci.BackgroundTransparency = 1; ci.Text = ab.icon; ci.TextScaled = true
-    ci.ZIndex = 54; ci.Parent = card
-
-    local cn = Instance.new("TextLabel")
-    cn.Size = UDim2.new(1,-10,0,22); cn.Position = UDim2.new(0,5,0,62)
-    cn.BackgroundTransparency = 1; cn.Text = ab.name; cn.TextScaled = true
-    cn.Font = Enum.Font.GothamBold; cn.TextColor3 = ab.color
-    cn.ZIndex = 54; cn.Parent = card
-
-    local cp = Instance.new("TextLabel")
-    cp.Size = UDim2.new(1,-10,0,16); cp.Position = UDim2.new(0,5,0,85)
-    cp.BackgroundTransparency = 1; cp.Text = "🌱 " .. ab.plant; cp.TextScaled = true
-    cp.Font = Enum.Font.Gotham; cp.TextColor3 = Color3.fromRGB(120,160,120)
-    cp.ZIndex = 54; cp.Parent = card
-
-    local ct = Instance.new("TextLabel")
-    ct.Size = UDim2.new(1,-14,0,22); ct.Position = UDim2.new(0,7,0,108)
-    ct.BackgroundTransparency = 1; ct.Text = "⏱ " .. ab.cooldown .. "s"
-    ct.TextScaled = true; ct.Font = Enum.Font.GothamBold
-    ct.TextColor3 = Color3.fromRGB(150,175,150); ct.ZIndex = 54; ct.Parent = card
-
     local stg = abilityStage[ab.id] or 1
-    local sl = Instance.new("TextLabel")
+    local locked = isLocked(ab)
+
+    local card = Instance.new("TextButton", abContainer)
+    card.LayoutOrder = groupedLayout[ab.id] or (idx + 9000)
+    card.BackgroundTransparency = 1
+    card.BorderSizePixel = 0
+    card.Text = ""
+    card.AutoButtonColor = false
+    card.ZIndex = cz
+
+    local shell = Instance.new("Frame", card)
+    shell.Size = UDim2.new(1, 0, 1, 0)
+    shell.BackgroundColor3 = locked and (MT and UI.darken(lockedColor(ab), 0.56) or LOCKED_LIP) or UI.darken(ab.color, 0.56)
+    shell.BorderSizePixel = 0
+    shell.ZIndex = cz
+    UI.addCorner(shell, 14)
+    local cs = UI.addStroke(shell, 3, P.Ink)
+
+    local face = Instance.new("Frame", shell)
+    face.Size = UDim2.new(1, 0, 1, -5)
+    face.BackgroundColor3 = P.White
+    face.BorderSizePixel = 0
+    face.ZIndex = cz + 1
+    UI.addCorner(face, 14)
+    local faceGrad = UI.addVerticalGradient(face, locked and (MT and lockedColor(ab) or LOCKED_TOP) or UI.lighten(ab.color, 0.14), locked and (MT and lockedColor(ab) or LOCKED_BOT) or ab.color)
+    local checker = UI.addCheckerPattern(face, 4, 5, 0.90, 14, cz + 2)
+    checker.Visible = not locked
+    local gloss = UI.addGloss(face, 0.34, 0.7, 14)
+    gloss.Visible = MT ~= nil or not locked
+
+    local stgPill = Instance.new("TextLabel", face)
+    stgPill.Size = UDim2.new(0, 44, 0, 18)
+    stgPill.Position = UDim2.new(0, 7, 0, 6)
+    stgPill.BackgroundColor3 = P.ForestWell
+    stgPill.BorderSizePixel = 0
+    stgPill.Text = "STG " .. stg
+    stgPill.TextSize = 10
+    stgPill.Font = UI.FontDisplay
+    stgPill.TextColor3 = P.GoldFace
+    stgPill.ZIndex = cz + 4
+    UI.addCorner(stgPill, 6)
+    UI.addStroke(stgPill, 1.8, P.Ink)
+    UI.addTextStroke(stgPill, 1.4, P.Ink)
+
+    local cdPill = Instance.new("TextLabel", face)
+    cdPill.Size = UDim2.new(0, 42, 0, 18)
+    cdPill.AnchorPoint = Vector2.new(1, 0)
+    cdPill.Position = UDim2.new(1, -7, 0, 6)
+    cdPill.BackgroundColor3 = P.ForestWell
+    cdPill.BorderSizePixel = 0
+    cdPill.Text = ab.cooldown .. "s"
+    cdPill.TextSize = 10
+    cdPill.Font = UI.FontDisplay
+    cdPill.TextColor3 = P.CreamText
+    cdPill.ZIndex = cz + 4
+    UI.addCorner(cdPill, 6)
+    UI.addStroke(cdPill, 1.8, P.Ink)
+    UI.addTextStroke(cdPill, 1.4, P.Ink)
+
+    local ci = UI.makeIcon(
+        face,
+        getAbilityIcon(ab),
+        MT and UDim2.new(0, 58, 0, 58) or UDim2.new(0, 42, 0, 42),
+        UDim2.new(0.5, 0, 0, MT and 14 or 26),
+        Vector2.new(0.5, 0),
+        cz + 4
+    )
+    ci.ImageTransparency = locked and (MT and 0.15 or 0.45) or 0
+
+    local cn = Instance.new("TextLabel", face)
+    cn.Size = UDim2.new(1, -14, 0, 24)
+    cn.Position = UDim2.new(0, 7, 0, 68)
+    cn.BackgroundTransparency = 1
+    cn.Text = ab.name
+    cn.TextScaled = true
+    cn.TextWrapped = true
+    cn.Font = UI.FontDisplay
+    cn.TextColor3 = locked and (MT and P.CreamText or P.MutedText) or P.White
+    cn.ZIndex = cz + 4
+    UI.addTextStroke(cn, 2, P.Ink)
+    local cnc = Instance.new("UITextSizeConstraint", cn)
+    cnc.MaxTextSize = 14
+    cnc.MinTextSize = 10
+
+    local cp = Instance.new("TextLabel", face)
+    cp.Size = UDim2.new(1, -14, 0, 14)
+    cp.Position = UDim2.new(0, 7, 0, 92)
+    cp.BackgroundTransparency = 1
+    cp.Text = ab.plant
+    cp.TextSize = 10
+    cp.Font = UI.FontBody
+    cp.TextColor3 = locked and (MT and P.CreamText or P.MutedText) or P.White
+    cp.ZIndex = cz + 4
+    UI.addTextStroke(cp, 1.5, P.Ink)
+
+    local sl = Instance.new("TextLabel", face)
     sl.Name = "StatusLabel"
-    sl.Size = UDim2.new(1,-14,0,28); sl.Position = UDim2.new(0,7,1,-35)
-    sl.BackgroundColor3 = isLocked(ab) and Color3.fromRGB(60,30,30) or ab.color
-    sl.BackgroundTransparency = 0.5; sl.BorderSizePixel = 0
-    sl.Text = isLocked(ab) and ("🔒 STAGE " .. stg) or "EQUIP"
-    sl.TextScaled = true; sl.Font = Enum.Font.GothamBold
-    sl.TextColor3 = isLocked(ab) and Color3.fromRGB(180,80,80) or Color3.fromRGB(255,255,255)
-    sl.ZIndex = 55; sl.Parent = card
-    Instance.new("UICorner", sl).CornerRadius = UDim.new(0, 6)
+    sl.Size = UDim2.new(1, -14, 0, 26)
+    sl.Position = UDim2.new(0, 7, 1, -32)
+    sl.BackgroundColor3 = locked and (MT and P.SlateLip or Color3.fromRGB(168, 46, 56)) or (MT and P.EmeraldFace or P.ForestWell)
+    sl.BorderSizePixel = 0
+    sl.Text = locked and ("   STAGE " .. stg) or "EQUIP"
+    sl.TextScaled = true
+    sl.Font = UI.FontDisplay
+    sl.TextColor3 = (locked or MT) and P.White or P.EmeraldFace
+    sl.ZIndex = cz + 5
+    UI.addCorner(sl, 8)
+    UI.addStroke(sl, 2.2, P.Ink)
+    UI.addTextStroke(sl, 1.6, P.Ink)
+    local slc = Instance.new("UITextSizeConstraint", sl)
+    slc.MaxTextSize = 12
+    slc.MinTextSize = 9
 
-    local lockOverlay = Instance.new("Frame")
-    lockOverlay.Name = "LockOverlay"
-    lockOverlay.Size = UDim2.new(1,0,1,0); lockOverlay.BackgroundColor3 = Color3.fromRGB(0,0,0)
-    lockOverlay.BackgroundTransparency = 0.5; lockOverlay.BorderSizePixel = 0
-    lockOverlay.Visible = isLocked(ab)
-    lockOverlay.ZIndex = 56; lockOverlay.Parent = card
-    Instance.new("UICorner", lockOverlay).CornerRadius = UDim.new(0, 12)
+    local lockIcon = UI.makeIcon(
+        sl,
+        UI.Icons.lock,
+        UDim2.new(0, 14, 0, 14),
+        UDim2.new(0.5, -34, 0.5, 0),
+        Vector2.new(0.5, 0.5),
+        cz + 6
+    )
+    lockIcon.Visible = locked
 
-    -- remember the lock-related bits so refreshLocks() can update them live
-    lockCards[ab.id] = { card = card, statusLabel = sl, overlay = lockOverlay, ab = ab, stroke = cs, stageNum = stg }
+    lockCards[ab.id] = {
+        card = card, shell = shell, face = face, faceGrad = faceGrad, checker = checker, gloss = gloss,
+        iconLabel = ci, nameLabel = cn, plantLabel = cp, statusLabel = sl, lockIcon = lockIcon,
+        ab = ab, stroke = cs, stageNum = stg,
+        lastState = locked and "LOCKED" or "EQUIP",
+    }
 
     card.MouseButton1Click:Connect(function()
         if isLocked(ab) then return end
@@ -677,202 +1050,472 @@ for idx, ab in ipairs(ALL_ABILITIES) do
             if not equipped[i] then
                 equipped[i] = ab.id
                 _G.EquippedAbilities = equipped
-                TweenService:Create(slotFrames[i].frame, TweenInfo.new(0.15), {BackgroundColor3 = ab.color}):Play()
-                task.delay(0.15, function()
-                    TweenService:Create(slotFrames[i].frame, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(30,35,30)}):Play()
-                end)
                 return
             end
         end
     end)
 
     card.MouseEnter:Connect(function()
+        previewIconImg.Image = getAbilityIcon(ab)
+        previewTitleLbl.Text = string.upper(ab.name) .. " (" .. ab.cooldown .. "s)"
+        previewTitlePill.BackgroundColor3 = ab.color
+        previewDescLbl.Text = ab.description
+        footerStroke.Color = P.Ink
         if isLocked(ab) then return end
-        TweenService:Create(card, TweenInfo.new(0.15), {BackgroundTransparency = 0}):Play()
+        faceGrad.Color = UI.toneSeq(UI.lighten(ab.color, 0.25), UI.lighten(ab.color, 0.08))
     end)
     card.MouseLeave:Connect(function()
-        TweenService:Create(card, TweenInfo.new(0.15), {BackgroundTransparency = 0.1}):Play()
+        if not isLocked(ab) then
+            faceGrad.Color = UI.toneSeq(UI.lighten(ab.color, 0.14), ab.color)
+        end
+        shell.Position = UDim2.new(0, 0, 0, 0)
+        shell.Size = UDim2.new(1, 0, 1, 0)
+    end)
+    card.MouseButton1Down:Connect(function()
+        if isLocked(ab) then return end
+        shell.Position = UDim2.new(0, 0, 0, 2)
+        shell.Size = UDim2.new(1, 0, 1, -2)
+    end)
+    card.MouseButton1Up:Connect(function()
+        shell.Position = UDim2.new(0, 0, 0, 0)
+        shell.Size = UDim2.new(1, 0, 1, 0)
     end)
 
-    abilityCards[idx] = {card=card, status=sl, stroke=cs}
+    abilityCards[idx] = { card = card, shell = shell, status = sl, stroke = cs, ab = ab, lastEqText = "" }
 end
 
 -- =====================
--- UPDATE LOOP
+-- UPDATE LOOP & BOTTOM CARTOON ACTION DOCK
 -- =====================
 local bottomGui = Instance.new("ScreenGui")
 bottomGui.Name = "AbilitiesBottomUI"
 bottomGui.ResetOnSpawn = false
-bottomGui.Parent = player.PlayerGui
+bottomGui.IgnoreGuiInset = true
+bottomGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+bottomGui.DisplayOrder = 15
+bottomGui.Parent = playerGui
+
+local dockCluster = Instance.new("Frame", bottomGui)
+dockCluster.Name = "BottomDockCluster"
+dockCluster.Size = UDim2.new(0, 444, 0, 104)
+dockCluster.AnchorPoint = Vector2.new(0.5, 1)
+dockCluster.Position = UDim2.new(0.5, 0, 1, -10)
+dockCluster.BackgroundTransparency = 1
+dockCluster.BorderSizePixel = 0
+dockCluster.ClipsDescendants = false
+dockCluster.ZIndex = 10
+
+local dockScale = Instance.new("UIScale", dockCluster)
+dockScale.Scale = UI.getSettings().hudScale
+
+local dockFrame = Instance.new("Frame", dockCluster)
+dockFrame.Name = "ActionDock"
+dockFrame.Size = UDim2.new(1, 0, 1, 0)
+dockFrame.AnchorPoint = Vector2.new(0.5, 1)
+dockFrame.Position = UDim2.new(0.5, 0, 1, 0)
+dockFrame.BackgroundTransparency = 1
+dockFrame.BorderSizePixel = 0
+dockFrame.ClipsDescendants = false
+dockFrame.ZIndex = 10
+
+local dockShell = Instance.new("Frame", dockFrame)
+dockShell.Size = UDim2.new(1, 0, 1, 0)
+dockShell.BackgroundColor3 = P.BarkLip
+dockShell.BorderSizePixel = 0
+dockShell.ZIndex = 10
+UI.addCorner(dockShell, 18)
+UI.addStroke(dockShell, 3.2, P.Ink)
+
+local dockFace = Instance.new("Frame", dockShell)
+dockFace.Size = UDim2.new(1, 0, 1, -6)
+dockFace.BackgroundColor3 = P.White
+dockFace.BorderSizePixel = 0
+dockFace.ZIndex = 11
+UI.addCorner(dockFace, 18)
+UI.addVerticalGradient(dockFace, P.BarkTop, P.BarkBot)
+UI.addGloss(dockFace, 0.28, 0.84, 18)
+
+-- Subtle botanical leaf sprigs on the dock's upper corners
+UI.addLeafSprig(dockFrame, UDim2.new(0, 2, 0, 4), Vector2.new(0.5, 0.5), 0.85, false, 19)
+UI.addLeafSprig(dockFrame, UDim2.new(1, -2, 0, 4), Vector2.new(0.5, 0.5), 0.85, true, 19)
 
 local bottomSlots = {}
 local SLOT_KEYS = {"Q", "E", "R", "F"}
-for i=1, 4 do
-    local slot = Instance.new("Frame")
-    slot.Size = UDim2.new(0,80,0,80)
-    slot.Position = UDim2.new(0.5, -225 + (i-1)*105, 1, -110)
-    slot.BackgroundColor3 = Color3.fromRGB(15,15,15)
-    slot.BackgroundTransparency = 0.3
+for i = 1, 4 do
+    local slot = Instance.new("Frame", dockFace)
+    slot.Name = "Slot" .. i
+    slot.Size = UDim2.new(0, 96, 0, 84)
+    slot.Position = UDim2.new(0, 15 + (i - 1) * 106, 0, 7)
+    slot.BackgroundTransparency = 1
     slot.BorderSizePixel = 0
-    slot.Parent = bottomGui
-    Instance.new("UICorner", slot).CornerRadius = UDim.new(0,12)
+    slot.ClipsDescendants = false
+    slot.ZIndex = 12
 
-    local border = Instance.new("UIStroke")
-    border.Color = Color3.fromRGB(60,60,60)
-    border.Thickness = 2
-    border.Parent = slot
+    local shell = Instance.new("Frame", slot)
+    shell.Size = UDim2.new(1, 0, 1, 0)
+    shell.BackgroundColor3 = P.ForestWell
+    shell.BorderSizePixel = 0
+    shell.ZIndex = 12
+    UI.addCorner(shell, 13)
+    UI.addStroke(shell, 2.8, P.Ink)
 
-    local ico = Instance.new("TextLabel")
-    ico.Size = UDim2.new(1,0,0.55,0)
-    ico.Position = UDim2.new(0,0,0.04,0)
+    local face = Instance.new("Frame", shell)
+    face.Size = UDim2.new(1, 0, 1, -5)
+    face.BackgroundColor3 = P.White
+    face.BorderSizePixel = 0
+    face.ClipsDescendants = true
+    face.ZIndex = 13
+    UI.addCorner(face, 13)
+    local grad = UI.addVerticalGradient(face, P.ForestRow, P.ForestWell)
+    local gloss = UI.addGloss(face, 0.36, 0.72, 13)
+    gloss.Visible = false
+
+    local kl = Instance.new("TextLabel", face)
+    kl.Name = "KeyCap"
+    kl.Size = UDim2.new(0, 22, 0, 18)
+    kl.Position = UDim2.new(0, 5, 0, 4)
+    kl.BackgroundColor3 = P.SlateFace
+    kl.BorderSizePixel = 0
+    kl.Text = SLOT_KEYS[i]
+    kl.TextSize = 11
+    kl.Font = UI.FontDisplay
+    kl.TextColor3 = P.White
+    kl.ZIndex = 15
+    UI.addCorner(kl, 5)
+    UI.addStroke(kl, 1.8, P.Ink)
+    UI.addTextStroke(kl, 1.5, P.Ink)
+
+    local stackBadge = Instance.new("TextLabel", face)
+    stackBadge.Name = "StackBadge"
+    stackBadge.Size = UDim2.new(0, 36, 0, 18)
+    stackBadge.AnchorPoint = Vector2.new(1, 0)
+    stackBadge.Position = UDim2.new(1, -5, 0, 4)
+    stackBadge.BackgroundColor3 = P.ForestWell
+    stackBadge.BorderSizePixel = 0
+    stackBadge.Text = ""
+    stackBadge.TextScaled = true
+    stackBadge.Font = UI.FontDisplay
+    stackBadge.TextColor3 = P.GoldFace
+    stackBadge.Visible = false
+    stackBadge.ZIndex = 15
+    UI.addCorner(stackBadge, 5)
+    UI.addStroke(stackBadge, 1.8, P.Ink)
+    UI.addTextStroke(stackBadge, 1.5, P.Ink)
+    local stackC = Instance.new("UITextSizeConstraint", stackBadge)
+    stackC.MaxTextSize = 10
+    stackC.MinTextSize = 8
+
+    local iconImg = UI.makeIcon(
+        face,
+        "",
+        UDim2.new(0, 38, 0, 38),
+        UDim2.new(0.5, 0, 0, 14),
+        Vector2.new(0.5, 0),
+        14
+    )
+    iconImg.Visible = false
+
+    local ico = Instance.new("TextLabel", face)
+    ico.Name = "IconLabel"
+    ico.Size = UDim2.new(1, -12, 0, 34)
+    ico.Position = UDim2.new(0, 6, 0, 16)
     ico.BackgroundTransparency = 1
-    ico.Text = ""
+    ico.Text = "—"
+    ico.TextColor3 = P.MutedText
     ico.TextScaled = true
-    ico.Parent = slot
+    ico.ZIndex = 14
+    local icoC = Instance.new("UITextSizeConstraint", ico)
+    icoC.MaxTextSize = 26
+    icoC.MinTextSize = 14
 
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1,0,0.2,0)
-    lbl.Position = UDim2.new(0,0,0.6,0)
+    local lbl = Instance.new("TextLabel", face)
+    lbl.Name = "NameLabel"
+    lbl.Size = UDim2.new(1, -8, 0, 24)
+    lbl.AnchorPoint = Vector2.new(0.5, 1)
+    lbl.Position = UDim2.new(0.5, 0, 1, -2)
     lbl.BackgroundTransparency = 1
     lbl.Text = "EMPTY"
     lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBold
-    lbl.TextColor3 = Color3.fromRGB(150,150,150)
-    lbl.Parent = slot
+    lbl.TextWrapped = true
+    lbl.Font = UI.FontDisplay
+    lbl.TextColor3 = P.MutedText
+    lbl.ZIndex = 14
+    UI.addTextStroke(lbl, 1.8, P.Ink)
+    local lblC = Instance.new("UITextSizeConstraint", lbl)
+    lblC.MaxTextSize = 11
+    lblC.MinTextSize = 8
 
-    local kl = Instance.new("TextLabel")
-    kl.Size = UDim2.new(0.35,0,0.25,0)
-    kl.Position = UDim2.new(0.03,0,0.74,0)
-    kl.BackgroundColor3 = Color3.fromRGB(30,30,30)
-    kl.BackgroundTransparency = 0.2
-    kl.BorderSizePixel = 0
-    kl.Text = SLOT_KEYS[i]
-    kl.TextScaled = true
-    kl.Font = Enum.Font.GothamBold
-    kl.TextColor3 = Color3.fromRGB(220,220,220)
-    kl.Parent = slot
-    Instance.new("UICorner", kl).CornerRadius = UDim.new(0,4)
-
-    local cdo = Instance.new("Frame")
-    cdo.Size = UDim2.new(1,0,0,0)
-    cdo.BackgroundColor3 = Color3.fromRGB(0,0,0)
-    cdo.BackgroundTransparency = 0.45
+    local cdo = Instance.new("Frame", face)
+    cdo.Name = "CooldownOverlay"
+    cdo.Size = UDim2.new(1, 0, 0, 0)
+    cdo.AnchorPoint = Vector2.new(0, 1)
+    cdo.Position = UDim2.new(0, 0, 1, 0)
+    cdo.BackgroundColor3 = Color3.fromRGB(14, 20, 18)
+    cdo.BackgroundTransparency = 0.35
     cdo.BorderSizePixel = 0
-    cdo.ZIndex = 5
+    cdo.ZIndex = 16
     cdo.Visible = false
-    cdo.Parent = slot
-    Instance.new("UICorner", cdo).CornerRadius = UDim.new(0,12)
+    UI.addCorner(cdo, 13)
 
-    local cdt = Instance.new("TextLabel")
-    cdt.Size = UDim2.new(1,0,1,0)
+    local cdt = Instance.new("TextLabel", face)
+    cdt.Name = "CooldownText"
+    cdt.Size = UDim2.new(1, -8, 1, 0)
+    cdt.Position = UDim2.new(0, 4, 0, 0)
     cdt.BackgroundTransparency = 1
-    cdt.TextScaled = true
-    cdt.Font = Enum.Font.GothamBold
-    cdt.TextColor3 = Color3.fromRGB(255,255,255)
-    cdt.ZIndex = 6
-    cdt.Parent = cdo
+    cdt.Text = ""
+    cdt.TextSize = 20
+    cdt.Font = UI.FontDisplay
+    cdt.TextColor3 = P.White
+    cdt.Visible = false
+    cdt.ZIndex = 17
+    UI.addTextStroke(cdt, 2.5, P.Ink)
 
-    local rf = Instance.new("Frame")
-    rf.Size = UDim2.new(1,0,1,0)
-    rf.BackgroundColor3 = Color3.fromRGB(255,255,255)
+    local rf = Instance.new("Frame", face)
+    rf.Name = "ReadyFlash"
+    rf.Size = UDim2.new(1, 0, 1, 0)
+    rf.BackgroundColor3 = P.White
     rf.BackgroundTransparency = 1
     rf.BorderSizePixel = 0
-    rf.ZIndex = 7
-    rf.Parent = slot
-    Instance.new("UICorner", rf).CornerRadius = UDim.new(0,12)
+    rf.ZIndex = 18
+    UI.addCorner(rf, 13)
 
     bottomSlots[i] = {
-        frame = slot, iconLabel = ico, nameLabel = lbl, stroke = border,
-        cdOverlay = cdo, cdText = cdt, readyFlash = rf, wasOnCD = false
+        frame = slot, shell = shell, face = face, grad = grad, gloss = gloss,
+        keyCap = kl, iconLabel = ico, iconImg = iconImg, nameLabel = lbl,
+        stackBadge = stackBadge, cdOverlay = cdo, cdText = cdt, readyFlash = rf,
+        wasOnCD = false, lastAb = "__INIT__",
     }
 end
 
 RunService.Heartbeat:Connect(function()
-    for i=1, 4 do
+    _G.AbilityCooldowns = _G.AbilityCooldowns or {}
+    for i = 1, 4 do
         local abName = _G.EquippedAbilities[i]
         local s = bottomSlots[i]
-        if abName and ABILITY_DICT[abName] then
-            local ab = ABILITY_DICT[abName]
-            s.iconLabel.Text = ab.icon
-            _G.AbilityCooldowns = _G.AbilityCooldowns or {}
-            local cdInfo = _G.AbilityCooldowns[abName]
-            if cdInfo and cdInfo.charges ~= nil then
-                s.nameLabel.Text = ab.name .. " (" .. cdInfo.charges .. "/3)"
-            else
+        local ab = abName and ABILITY_DICT[abName]
+
+        if ab then
+            if s.lastAb ~= abName then
+                s.lastAb = abName
+                s.shell.BackgroundColor3 = UI.darken(ab.color, 0.56)
+                s.grad.Color = UI.toneSeq(UI.lighten(ab.color, 0.16), ab.color)
+                s.gloss.Visible = true
+                s.keyCap.BackgroundColor3 = P.GoldFace
+                s.iconImg.Image = getAbilityIcon(ab)
+                s.iconImg.Visible = true
+                s.iconLabel.Visible = false
                 s.nameLabel.Text = ab.name
+                s.nameLabel.TextColor3 = P.White
             end
-            s.nameLabel.TextColor3 = ab.color
+
+            local cdInfo = _G.AbilityCooldowns[abName]
+            if cdInfo and cdInfo.stackText then
+                s.stackBadge.Text = cdInfo.stackText
+                s.stackBadge.TextColor3 = P.GoldFace
+                s.stackBadge.Visible = true
+            elseif cdInfo and cdInfo.charges ~= nil then
+                s.stackBadge.Text = cdInfo.charges .. "/3"
+                s.stackBadge.TextColor3 = P.GoldFace
+                s.stackBadge.Visible = true
+            else
+                s.stackBadge.Visible = false
+            end
+
             if cdInfo then
                 local rem = cdInfo.cd - (tick() - cdInfo.lastUsed)
                 if rem > 0 then
                     s.wasOnCD = true
                     s.cdOverlay.Visible = true
-                    s.cdOverlay.Size = UDim2.new(1,0,math.clamp(rem/cdInfo.cd,0,1),0)
+                    s.cdOverlay.Size = UDim2.new(1, 0, math.clamp(rem / cdInfo.cd, 0, 1), 0)
+                    s.cdText.Visible = true
                     s.cdText.Text = string.format("%.1f", rem)
-                    s.stroke.Color = Color3.fromRGB(100,100,100)
-                    s.iconLabel.TextTransparency = 0.5
+                    s.iconImg.ImageTransparency = 0.45
                 else
                     s.cdOverlay.Visible = false
+                    s.cdText.Visible = false
                     s.cdText.Text = ""
-                    s.stroke.Color = ab.color
-                    s.iconLabel.TextTransparency = 0
+                    s.iconImg.ImageTransparency = 0
                     if s.wasOnCD then
                         s.wasOnCD = false
-                        s.readyFlash.BackgroundTransparency = 0.4
-                        TweenService:Create(s.readyFlash, TweenInfo.new(0.5), {BackgroundTransparency=1}):Play()
+                        s.readyFlash.BackgroundColor3 = P.White
+                        s.readyFlash.BackgroundTransparency = 0.35
+                        TweenService:Create(s.readyFlash, TweenInfo.new(0.45), { BackgroundTransparency = 1 }):Play()
                     end
                 end
             else
                 s.cdOverlay.Visible = false
-                s.stroke.Color = ab.color
-                s.iconLabel.TextTransparency = 0
+                s.cdText.Visible = false
+                s.cdText.Text = ""
+                s.iconImg.ImageTransparency = 0
             end
         else
-            s.iconLabel.Text = ""
-            s.nameLabel.Text = "EMPTY"
-            s.stroke.Color = Color3.fromRGB(60,60,60)
-            s.cdOverlay.Visible = false
-            s.iconLabel.TextTransparency = 0
+            if s.lastAb ~= "__EMPTY__" then
+                s.lastAb = "__EMPTY__"
+                s.shell.BackgroundColor3 = P.ForestWell
+                s.grad.Color = UI.toneSeq(P.ForestRow, P.ForestWell)
+                s.gloss.Visible = false
+                s.keyCap.BackgroundColor3 = P.SlateFace
+                s.iconImg.Visible = false
+                s.iconLabel.Visible = true
+                s.iconLabel.Text = "—"
+                s.iconLabel.TextColor3 = P.MutedText
+                s.iconLabel.TextTransparency = 0.45
+                s.nameLabel.Text = "EMPTY"
+                s.nameLabel.TextColor3 = P.MutedText
+                s.stackBadge.Visible = false
+                s.cdOverlay.Visible = false
+                s.cdText.Visible = false
+                s.cdText.Text = ""
+            end
         end
     end
 
     for i = 1, MAX_SLOTS do
         local sd = slotFrames[i]
         local aid = equipped[i]
-        local ab = nil
-        if aid then
-            for _, a in ipairs(ALL_ABILITIES) do
-                if a.id == aid then ab = a break end
+        local ab = aid and ABILITY_DICT[aid]
+        local key = aid or "__EMPTY__"
+        if sd.lastAid ~= key then
+            sd.lastAid = key
+            if ab then
+                sd.shell.BackgroundColor3 = UI.darken(ab.color, 0.56)
+                sd.grad.Color = UI.toneSeq(UI.lighten(ab.color, 0.16), ab.color)
+                sd.gloss.Visible = true
+                sd.keyLabel.BackgroundColor3 = P.GoldFace
+                sd.iconImg.Image = getAbilityIcon(ab)
+                sd.iconImg.Visible = true
+                sd.icon.Visible = false
+                sd.name.Text = ab.name
+                sd.name.TextColor3 = P.White
+                if sd.clearBadge then sd.clearBadge.Visible = true end
+            else
+                sd.shell.BackgroundColor3 = P.ForestWell
+                sd.grad.Color = UI.toneSeq(MT and MT.empty or P.ForestRow, MT and MT.empty or P.ForestWell)
+                if MT then sd.shell.BackgroundColor3 = UI.darken(MT.empty, 0.7) end
+                sd.gloss.Visible = false
+                sd.keyLabel.BackgroundColor3 = P.SlateFace
+                sd.iconImg.Visible = false
+                sd.icon.Visible = true
+                sd.icon.Text = MT and "+" or "—"
+                sd.icon.TextColor3 = MT and MT.emptyText or P.MutedText
+                sd.name.Text = "EMPTY"
+                sd.name.TextColor3 = MT and MT.emptyText or P.MutedText
+                if sd.clearBadge then sd.clearBadge.Visible = false end
             end
         end
-        if ab then
-            sd.icon.Text = ab.icon; sd.icon.TextColor3 = Color3.fromRGB(255,255,255)
-            sd.name.Text = ab.name; sd.name.TextColor3 = ab.color
-            sd.stroke.Color = ab.color
-        else
-            sd.icon.Text = "—"; sd.icon.TextColor3 = Color3.fromRGB(80,80,80)
-            sd.name.Text = "Empty"; sd.name.TextColor3 = Color3.fromRGB(80,80,80)
-            sd.stroke.Color = Color3.fromRGB(60,80,60)
-        end
-
-            end
+    end
 
     for idx, ab in ipairs(ALL_ABILITIES) do
         if isLocked(ab) then continue end
         local cd = abilityCards[idx]
-        local isEq = false; local sn = 0
+        local isEq = false
+        local sn = 0
         for i, id in pairs(equipped) do
             if id == ab.id then isEq = true; sn = i break end
         end
-        if isEq then
-            cd.status.Text = "✓ SLOT " .. sn .. " [" .. SLOT_KEYS[sn] .. "]"
-            cd.status.BackgroundTransparency = 0.3; cd.stroke.Thickness = 3
-        else
-            cd.status.Text = "EQUIP"
-            cd.status.BackgroundTransparency = 0.5; cd.stroke.Thickness = 2
+        local stateKey = isEq and ("EQ" .. sn) or "UNEQ"
+        if cd.lastEqText ~= stateKey then
+            cd.lastEqText = stateKey
+            if isEq then
+                cd.status.Text = "✓ SLOT " .. sn .. " [" .. SLOT_KEYS[sn] .. "]"
+                cd.status.BackgroundColor3 = P.GoldFace
+                cd.status.TextColor3 = P.White
+                cd.stroke.Thickness = 3.5
+            else
+                cd.status.Text = "EQUIP"
+                cd.status.BackgroundColor3 = MT and P.EmeraldFace or P.ForestWell
+                cd.status.TextColor3 = MT and P.White or P.EmeraldFace
+                cd.stroke.Thickness = 3
+            end
         end
     end
 end)
+
+-- =====================
+-- CHRISTMAS DECORATIONS
+-- =====================
+if XMAS then
+    local H = UI.Holiday
+    local function deco(parent, image, size, pos, rot, z)
+        local img = UI.makeIcon(parent, image, UDim2.fromOffset(size, size), pos, Vector2.new(0.5, 0.5), z)
+        img.Name = "XmasDeco"
+        img.Rotation = rot or 0
+        return img
+    end
+    -- The drawing only fills the middle strip of its square canvas
+    local function snow(parent, w, h, pos, z, flip)
+        local img = deco(parent, H.snow_cap, w, pos, 0, z)
+        img.Size = UDim2.fromOffset(w, h)
+        img.ImageRectOffset = Vector2.new(flip and 512 or 0, 180)
+        img.ImageRectSize = Vector2.new(flip and -512 or 512, 150)
+        img.ScaleType = Enum.ScaleType.Stretch
+        return img
+    end
+
+    local hz = headerFace.ZIndex
+    snow(headerFace, 170, 34, UDim2.new(0.4, 0, 0, -3), hz + 3)
+    snow(headerFace, 210, 38, UDim2.new(0.74, 0, 0, 0), hz + 3, true)
+    deco(headerFace, H.santa_hat, 52, UDim2.new(0, 14, 0.5, -42), -20, hz + 6)
+    deco(headerFace, H.holly, 46, UDim2.new(0.5, 128, 0.5, 2), 8, hz + 4)
+    deco(body, H.gift, 74, UDim2.new(1, 4, 1, -22), 6, bz + 6)
+    deco(body, H.candy_cane, 74, UDim2.new(0, -4, 1, -34), -14, bz + 6)
+
+    for i, c in ipairs(abilityCards) do
+        snow(c.shell, i % 2 == 0 and 92 or 108, i % 2 == 0 and 20 or 23, UDim2.new(0.5, i % 3 * 5 - 5, 0, 0), cz + 8, i % 2 == 0)
+    end
+
+    -- Fairy lights along the top of the tray
+    local wire = Instance.new("Frame", body)
+    wire.Name = "FairyLights"
+    wire.Size = UDim2.new(0, 690, 0, 4)
+    wire.AnchorPoint = Vector2.new(0.5, 0.5)
+    wire.Position = UDim2.new(0.5, 0, 0, 138)
+    wire.BackgroundColor3 = P.Ink
+    wire.BorderSizePixel = 0
+    wire.ZIndex = bz + 3
+    local bulbs = {}
+    local bulbColors = { P.CrimsonFace, P.GoldFace, P.EmeraldFace, P.SkyFace }
+    for i = 1, 16 do
+        local bulb = Instance.new("Frame", wire)
+        bulb.Size = UDim2.fromOffset(13, 17)
+        bulb.AnchorPoint = Vector2.new(0.5, 0)
+        bulb.Position = UDim2.new((i - 0.5) / 16, 0, 0, i % 2 == 0 and 2 or 0)
+        bulb.Rotation = i % 2 == 0 and 10 or -10
+        bulb.BorderSizePixel = 0
+        bulb.ZIndex = bz + 4
+        UI.addCorner(bulb, 7)
+        UI.addStroke(bulb, 2, P.Ink)
+        bulbs[i] = { frame = bulb, color = bulbColors[(i - 1) % 4 + 1] }
+        bulb.BackgroundColor3 = bulbs[i].color
+    end
+
+    -- Snowflakes drifting down behind the window, only while the menu is open
+    local flakes = {}
+    for i = 1, 16 do
+        local img = deco(overlay, H.snowflake, math.random(18, 38), UDim2.fromScale(0, 0), 0, 50)
+        img.ImageTransparency = 0.25
+        flakes[i] = { img = img, x = (i - 0.5) / 16, y = math.random(), speed = 0.05 + math.random() * 0.06, phase = math.random() * 6 }
+    end
+    local clock, lastBlink = 0, -1
+    local conn
+    conn = RunService.RenderStepped:Connect(function(dt)
+        if not gui.Parent then conn:Disconnect() return end
+        if not overlay.Visible then return end
+        clock += dt
+        for _, f in ipairs(flakes) do
+            f.y = (f.y + f.speed * dt) % 1
+            f.img.Position = UDim2.fromScale(f.x + math.sin(clock + f.phase) * 0.012, f.y * 1.2 - 0.1)
+            f.img.Rotation = clock * 20 + f.phase * 60
+        end
+        local blink = math.floor(clock * 1.6)
+        if blink ~= lastBlink then
+            lastBlink = blink
+            for i, b in ipairs(bulbs) do
+                b.frame.BackgroundColor3 = (i + blink) % 2 == 0 and UI.lighten(b.color, 0.12) or UI.darken(b.color, 0.72)
+            end
+        end
+    end)
+end
 
 -- =====================
 -- TOGGLE
@@ -883,9 +1526,11 @@ local function toggleMenu()
     overlay.Visible = menuOpen
     _G.MenuOpen = menuOpen
     if menuOpen then
-        panel.Size = UDim2.new(0, 800, 0, 0)
-        TweenService:Create(panel, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-            {Size = UDim2.new(0, 800, 0, 580)}):Play()
+        local ts = modal.fitScale()
+        modal.scale.Scale = ts * 0.78
+        TweenService:Create(modal.scale, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Scale = ts,
+        }):Play()
     end
 end
 
@@ -895,85 +1540,95 @@ UIS.InputBegan:Connect(function(input, processed)
 end)
 
 closeBtn.MouseButton1Click:Connect(function()
-    menuOpen = false; overlay.Visible = false
+    menuOpen = false; overlay.Visible = false; _G.MenuOpen = false
 end)
 
 _G.ToggleAbilityMenu = toggleMenu
 
 -- ===== Garden unlock sync & Developer Mode Toggle =====
-local RSsvc = game:GetService("ReplicatedStorage")
 local isDevMode = player:GetAttribute("DevMode") == true
 
-local function makeDevButton(parent, pos, anchor, size, zIndex)
-    local btn = Instance.new("TextButton")
-    btn.Name = "DevModeToggleBtn"
-    btn.Size = size
-    btn.Position = pos
-    btn.AnchorPoint = anchor
-    btn.BackgroundColor3 = Color3.fromRGB(32, 36, 42)
-    btn.BackgroundTransparency = 0.1
-    btn.BorderSizePixel = 0
-    btn.Text = "🛠️ DEV MODE: OFF"
-    btn.TextScaled = true
-    btn.Font = Enum.Font.GothamBlack
-    btn.TextColor3 = Color3.fromRGB(200, 210, 225)
-    btn.ZIndex = zIndex
-    btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
-
-    local pad = Instance.new("UIPadding", btn)
-    pad.PaddingLeft = UDim.new(0, 10)
-    pad.PaddingRight = UDim.new(0, 10)
-    pad.PaddingTop = UDim.new(0, 6)
-    pad.PaddingBottom = UDim.new(0, 6)
-
-    local st = Instance.new("UIStroke", btn)
-    st.Color = Color3.fromRGB(100, 115, 135)
-    st.Thickness = 2
-    return btn, st
-end
-
 -- 1) Always-visible HUD button (bottom-right corner)
-local hudDevBtn, hudDevStroke = makeDevButton(
-    bottomGui,
-    UDim2.new(1, -18, 1, -18),
-    Vector2.new(1, 1),
-    UDim2.new(0, 185, 0, 44),
-    20
-)
+local hudDevApi = UI.makeButton({
+    name = "DevModeToggleBtn",
+    parent = bottomGui,
+    size = UDim2.new(0, 146, 0, 42),
+    position = UDim2.new(1, -14, 1, -14),
+    anchorPoint = Vector2.new(1, 1),
+    text = "DEV: OFF",
+    iconImage = UI.Icons.wrench,
+    iconSize = 18,
+    textSize = 14,
+    maxTextSize = 14,
+    minTextSize = 10,
+    faceColor = P.SlateFace,
+    lipColor = P.SlateLip,
+    cornerRadius = 12,
+    lipHeight = 5,
+    strokeThickness = 2.8,
+    textStrokeThickness = 2,
+    zIndex = 20,
+})
 
--- 2) Button inside the Ability Loadout Menu header (top-left of panel)
-local menuDevBtn, menuDevStroke = makeDevButton(
-    panel,
-    UDim2.new(0, 16, 0, 10),
-    Vector2.new(0, 0),
-    UDim2.new(0, 185, 0, 40),
-    54
-)
+-- 2) Button inside Loadout overhanging green header plank
+local menuDevApi = UI.makeButton({
+    name = "DevModeToggleBtn",
+    parent = headerFace,
+    size = UDim2.new(0, 144, 0, 36),
+    position = UDim2.new(0, UI.Doubled and 68 or 10, 0.5, 0),
+    anchorPoint = Vector2.new(0, 0.5),
+    text = "DEV: OFF",
+    iconImage = UI.Icons.wrench,
+    iconSize = 16,
+    textSize = 14,
+    maxTextSize = 14,
+    minTextSize = 10,
+    faceColor = P.SlateFace,
+    lipColor = P.SlateLip,
+    cornerRadius = 10,
+    lipHeight = 4,
+    strokeThickness = 2.6,
+    textStrokeThickness = 1.8,
+    zIndex = headerFace.ZIndex + 2,
+})
 
 local function updateDevButtons()
-    local label = isDevMode and "⚡ DEV MODE: ON" or "🛠️ DEV MODE: OFF"
-    local bg = isDevMode and Color3.fromRGB(45, 95, 35) or Color3.fromRGB(32, 36, 42)
-    local strokeCol = isDevMode and Color3.fromRGB(255, 215, 55) or Color3.fromRGB(100, 115, 135)
-    local txtCol = isDevMode and Color3.fromRGB(255, 245, 130) or Color3.fromRGB(200, 210, 225)
-
-    for _, pair in ipairs({ {hudDevBtn, hudDevStroke}, {menuDevBtn, menuDevStroke} }) do
-        local b, s = pair[1], pair[2]
-        b.Text = label
-        b.BackgroundColor3 = bg
-        b.TextColor3 = txtCol
-        s.Color = strokeCol
-    end
+    local label = isDevMode and "DEV: ON" or "DEV: OFF"
+    local faceCol = isDevMode and P.GoldFace or P.SlateFace
+    local lipCol = isDevMode and P.GoldLip or P.SlateLip
+    hudDevApi:setText(label)
+    hudDevApi:setTheme(faceCol, lipCol, P.White, true)
+    menuDevApi:setText(label)
+    menuDevApi:setTheme(faceCol, lipCol, P.White, true)
 end
 
 local function refreshLocks()
     for id, info in pairs(lockCards) do
         local locked = not unlockedSet[id]
-        info.overlay.Visible = locked
-        info.statusLabel.Text = locked and ("🔒 STAGE " .. (info.stageNum or 1)) or "EQUIP"
-        info.statusLabel.BackgroundColor3 = locked and Color3.fromRGB(60,30,30) or info.ab.color
-        info.statusLabel.TextColor3 = locked and Color3.fromRGB(180,80,80) or Color3.fromRGB(255,255,255)
-        if info.stroke then info.stroke.Transparency = locked and 0.7 or 0 end
+        local key = locked and "LOCKED" or "UNLOCKED"
+        if info.lastState ~= key then
+            info.lastState = key
+            local ab = info.ab
+            local lockCol = MT and lockedColor(ab)
+            info.shell.BackgroundColor3 = locked and (lockCol and UI.darken(lockCol, 0.56) or LOCKED_LIP) or UI.darken(ab.color, 0.56)
+            info.faceGrad.Color = UI.toneSeq(
+                locked and (lockCol or LOCKED_TOP) or UI.lighten(ab.color, 0.14),
+                locked and (lockCol or LOCKED_BOT) or ab.color
+            )
+            info.checker.Visible = not locked
+            info.gloss.Visible = MT ~= nil or not locked
+            info.iconLabel.ImageTransparency = locked and (MT and 0.15 or 0.45) or 0
+            info.nameLabel.TextColor3 = locked and (MT and P.CreamText or P.MutedText) or P.White
+            info.plantLabel.TextColor3 = locked and (MT and P.CreamText or P.MutedText) or P.White
+            info.lockIcon.Visible = locked
+            info.statusLabel.Text = locked and ("   STAGE " .. (info.stageNum or 1)) or "EQUIP"
+            info.statusLabel.BackgroundColor3 = locked and (MT and P.SlateLip or Color3.fromRGB(168, 46, 56)) or (MT and P.EmeraldFace or P.ForestWell)
+            info.statusLabel.TextColor3 = (locked or MT) and P.White or P.EmeraldFace
+            local cdIdx = table.find(ALL_ABILITIES, ab)
+            if cdIdx and abilityCards[cdIdx] then
+                abilityCards[cdIdx].lastEqText = ""
+            end
+        end
     end
 end
 
@@ -988,8 +1643,8 @@ if gardenRemotes then
             toggleDev:FireServer()
         end
     end
-    hudDevBtn.MouseButton1Click:Connect(onToggleClicked)
-    menuDevBtn.MouseButton1Click:Connect(onToggleClicked)
+    hudDevApi.root.MouseButton1Click:Connect(onToggleClicked)
+    menuDevApi.root.MouseButton1Click:Connect(onToggleClicked)
 
     player:GetAttributeChangedSignal("DevMode"):Connect(function()
         isDevMode = player:GetAttribute("DevMode") == true
@@ -998,7 +1653,7 @@ if gardenRemotes then
 
     if sync then
         sync.OnClientEvent:Connect(function(state)
-            if not state or state.openPicker then return end  -- ignore picker-only messages
+            if not state or state.openPicker then return end
             if state.devMode ~= nil then
                 isDevMode = state.devMode == true
                 updateDevButtons()
@@ -1007,7 +1662,6 @@ if gardenRemotes then
             if state and state.unlocked then
                 for id, v in pairs(state.unlocked) do unlockedSet[id] = v and true or nil end
             end
-            -- if an equipped ability got locked (e.g. switching back to regular mode), unequip it
             local anyEquipped = false
             for slot, id in pairs(equipped) do
                 if id and not unlockedSet[id] then
@@ -1025,6 +1679,16 @@ if gardenRemotes then
     end
     if req then req:FireServer() end
 end
+local function applyMenuSettings(s)
+    dockScale.Scale = s.hudScale
+    modal.setScaleMultiplier(s.menuScale)
+end
+applyMenuSettings(UI.getSettings())
+local menuSettingsConn = UI.onSettingsChanged(applyMenuSettings)
+gui.Destroying:Connect(function()
+    if menuSettingsConn then menuSettingsConn:Disconnect() end
+end)
+
 updateDevButtons()
 refreshLocks()
 

@@ -1,0 +1,368 @@
+-- QuestService: counts quests, hands out the rewards and saves both. What the quests are is written in ReplicatedStorage.Quests.
+-- Other scripts report what happened:
+--   _G.QuestEvent(player, kind, amount, info)     something a quest may count
+--   _G.QuestHit(player, model, damage, humanoid)  who helps with a fight, and since when a boss is being fought
+--   _G.QuestKill(model, humanoid, lastHitter)     everybody who did at least a fifth of the damage gets it, not only the last hit
+--   _G.QuestGarden(player)                        something changed in the garden
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+
+local Quests = require(RS:WaitForChild("Quests"))
+local Prog = require(RS:WaitForChild("PlantProgression"))
+local remotes = RS:WaitForChild("QuestRemotes")
+local Sync, Claim, Dev = remotes:WaitForChild("Sync"), remotes:WaitForChild("Claim"), remotes:WaitForChild("DevFinish")
+
+local store
+pcall(function() store = DataStoreService:GetDataStore("PlantBattles_Quests_v1") end)
+
+local CHAINS = { "First", "Hunt", "Grow", "Turf" }
+local HELPED = 0.2 -- share of the health you have to take for a kill to count when somebody else ends it
+local data, canSave, snapshots, dirty = {}, {}, {}, {}
+local lastGold, questGold = {}, {}
+local lastParry = setmetatable({}, { __mode = "k" })
+
+------------------------------------------------------------ one player's progress
+local function fresh()
+	local d = { v = 1, nectar = 0, done = 0, chest = false }
+	for _, c in ipairs(CHAINS) do d[c] = { s = 1, p = { v = 0 }, n = { v = 0 } } end -- step, progress, what already counts for the step after it
+	return d
+end
+local function copy(t)
+	if type(t) ~= "table" then return t end
+	local c = {}
+	for k, v in pairs(t) do c[k] = copy(v) end
+	return c
+end
+local function quest(chain, step)
+	if chain == "First" then return Quests.First.steps[step] end
+	return Quests.at(chain, step)
+end
+local function open(d, chain) -- can this chain be worked on?
+	if chain == "First" then return Quests.First.steps[d.First.s] ~= nil end
+	return d.chest
+end
+local function finished(q, p) return p.v >= q.need end
+
+local function gardenOf(plr)
+	local plants = _G.GetPlayerPlants and _G.GetPlayerPlants(plr)
+	if not plants then return end
+	local g = { claimed = _G.GetPlayerGarden(plr) ~= nil, plants = {} }
+	for _, pl in ipairs(plants) do
+		local info = Prog.PLANTS[pl.plant]
+		g.plants[#g.plants + 1] = { tier = Prog.tierForGrowth(pl.plant, pl.growth or 0), rarity = info and info.rarity or "Common" }
+	end
+	return g
+end
+local function byState(q, p, g)
+	if not Quests.STATE[q.kind] or finished(q, p) then return false end
+	local v = math.min(q.need, Quests.state(q, g))
+	if v <= p.v then return false end
+	p.v = v
+	return true
+end
+local function count(q, p, kind, n, info)
+	if Quests.STATE[q.kind] or finished(q, p) then return false end
+	local add, set, key = Quests.worth(q, kind, n, info)
+	if key and add > 0 then
+		p.set = p.set or {}
+		if p.set[key] then return false end
+		p.set[key] = true
+	end
+	local v = math.min(q.need, set and math.max(p.v, set) or p.v + add)
+	if v == p.v then return false end
+	p.v = v
+	return true
+end
+
+------------------------------------------------------------ the day's three
+local function today() return math.floor(os.time() / 86400) end
+local function rollDay(plr, d)
+	local rng = Random.new(plr.UserId % 1000003 + today() * 7919)
+	local day = { day = today(), ids = {}, q = {}, chest = false }
+	for i, list in ipairs(Quests.Daily) do
+		day.ids[i] = list[rng:NextInteger(1, #list)].id
+		day.q[i] = { p = { v = 0 }, got = false }
+	end
+	d.Daily = day
+end
+
+------------------------------------------------------------ telling the player
+local function view(plr, d)
+	local out = { nectar = d.nectar, done = d.done, chest = d.chest, dev = plr:GetAttribute("DevMode") == true }
+	for _, c in ipairs(CHAINS) do out[c] = { s = d[c].s, v = d[c].p.v, set = d[c].p.set } end
+	if d.Daily and d.chest then
+		out.Daily = { ids = d.Daily.ids, chest = d.Daily.chest, ends = (d.Daily.day + 1) * 86400, q = {} }
+		for i, q in ipairs(d.Daily.q) do out.Daily.q[i] = { v = q.p.v, set = q.p.set, got = q.got } end
+	end
+	return out
+end
+local function changed(plr)
+	if dirty[plr] then return end
+	dirty[plr] = true
+	task.delay(0.15, function()
+		dirty[plr] = nil
+		local d = data[plr]
+		if not d or not plr.Parent then return end
+		plr:SetAttribute("NectarJar", d.nectar)
+		Sync:FireClient(plr, view(plr, d))
+	end)
+end
+
+local function refreshGarden(plr)
+	local d = data[plr]
+	local g = d and gardenOf(plr)
+	if not g then return end
+	local hit = false
+	for _, c in ipairs(CHAINS) do
+		if open(d, c) then hit = byState(quest(c, d[c].s), d[c].p, g) or hit end
+	end
+	if hit then changed(plr) end
+end
+
+function _G.QuestEvent(plr, kind, n, info)
+	local d = data[plr]
+	if not d then return end
+	n, info = n or 1, info or {}
+	if kind == "parry" then -- something that touches you all the time is still only one parry
+		local now = os.clock()
+		if now - (lastParry[plr] or -9) < 0.8 then return end
+		lastParry[plr] = now
+	end
+	local hit = false
+	for _, c in ipairs(CHAINS) do
+		if open(d, c) then
+			local q = quest(c, d[c].s)
+			if not finished(q, d[c].p) then
+				hit = count(q, d[c].p, kind, n, info) or hit
+			else -- done but not collected yet: it already counts for the next one, so nothing you do is wasted
+				local after = quest(c, d[c].s + 1)
+				if after then count(after, d[c].n, kind, n, info) end
+			end
+		end
+	end
+	if d.Daily and d.chest then
+		for i, id in ipairs(d.Daily.ids) do
+			local q = Quests.byId[id]
+			if q and not d.Daily.q[i].got then hit = count(q, d.Daily.q[i].p, kind, n, info) or hit end
+		end
+	end
+	if hit then changed(plr) end
+end
+_G.QuestGarden = refreshGarden
+
+------------------------------------------------------------ fights: who helped, and how long a boss has been fought
+local fights = setmetatable({}, { __mode = "k" }) -- model -> { start, by = { [player] = damage } }
+local function clearClocks(f) for plr in pairs(f.by) do plr:SetAttribute("QuestClock", nil) end end
+local function timed(d, who) -- is the player on a "slay it within" quest for this boss?
+	if not d or not d.chest then return false end
+	local q = quest("Hunt", d.Hunt.s)
+	return q.within and table.find(q.who, who) and not finished(q, d.Hunt.p)
+end
+function _G.QuestHit(plr, model, damage, hum)
+	local f = fights[model]
+	if not f or hum.Health + damage >= hum.MaxHealth - 0.5 then -- it was unhurt until now
+		if f then clearClocks(f) end
+		f = { start = workspace:GetServerTimeNow(), by = {}, hum = hum }
+		fights[model] = f
+	end
+	f.by[plr] = (f.by[plr] or 0) + damage
+	local boss = model:GetAttribute("BossKind")
+	if boss and timed(data[plr], boss) then plr:SetAttribute("QuestClock", f.start) end
+end
+function _G.QuestKill(model, hum, last)
+	local boss, who = model:GetAttribute("BossKind"), model:GetAttribute("Critter") or model:GetAttribute("MobType")
+	local f = fights[model]
+	fights[model] = nil
+	if f then clearClocks(f) end
+	if not boss and not who then return end
+	local lucky = {}
+	if last and not model:GetAttribute("Boomed") then lucky[last] = true end -- a Fuseling that blew itself up is nobody's work
+	for plr, dmg in pairs(f and f.by or {}) do if plr.Parent and dmg >= hum.MaxHealth * HELPED then lucky[plr] = true end end
+	for plr in pairs(lucky) do
+		if boss then
+			_G.QuestEvent(plr, "boss", 1, { who = boss, seconds = f and workspace:GetServerTimeNow() - f.start or 0 })
+		else
+			_G.QuestEvent(plr, "kill", 1, { who = who })
+		end
+	end
+end
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for model, f in pairs(fights) do -- a boss that healed up starts the clock over
+			if not model.Parent or f.hum.Health >= f.hum.MaxHealth then clearClocks(f) fights[model] = nil end
+		end
+	end
+end)
+
+------------------------------------------------------------ rewards
+local function give(plr, d, r)
+	local out = { gold = r.gold, nectar = r.nectar, pack = r.pack }
+	local gold = plr:FindFirstChild("leaderstats") and plr.leaderstats:FindFirstChild("Nectar") -- the gold is still called Nectar in there
+	if r.gold and gold then
+		questGold[plr] = (questGold[plr] or 0) + r.gold -- so it does not count as earned
+		gold.Value += r.gold
+	end
+	if r.nectar then d.nectar += r.nectar end
+	if r.pack then _G.AddPack(plr, r.pack, 1) end
+	return out
+end
+local function collect(plr, d, slot)
+	if slot == "Chest" then
+		if d.chest or open(d, "First") then return end
+		d.chest = true
+		rollDay(plr, d)
+		return give(plr, d, Quests.First.chest)
+	elseif table.find(CHAINS, slot) then
+		if not open(d, slot) then return end
+		local c = d[slot]
+		local q = quest(slot, c.s)
+		if not finished(q, c.p) then return end
+		c.s, c.p, c.n = c.s + 1, c.n, { v = 0 }
+		d.done += 1
+		return give(plr, d, q.reward)
+	elseif d.Daily and d.chest then
+		local day = d.Daily
+		if slot == "DailyChest" then
+			for _, e in ipairs(day.q) do if not e.got then return end end
+			if day.chest then return end
+			day.chest = true
+			return give(plr, d, Quests.DailyChest)
+		end
+		local i = tonumber(string.match(slot, "^Day([123])$"))
+		local q = i and Quests.byId[day.ids[i]]
+		if not q or day.q[i].got or not finished(q, day.q[i].p) then return end
+		day.q[i].got = true
+		d.done += 1
+		return give(plr, d, q.reward)
+	end
+end
+Claim.OnServerInvoke = function(plr, slot)
+	local d = data[plr]
+	if not d or type(slot) ~= "string" or not gardenOf(plr) then return end -- without a loaded garden a pack would get lost
+	local got = collect(plr, d, slot)
+	if got then
+		refreshGarden(plr)
+		changed(plr)
+	end
+	return got
+end
+
+local function newDay(plr, d) -- what was finished but not collected is paid out, nobody loses anything overnight
+	if not d.chest or d.Daily and d.Daily.day == today() then return end
+	if d.Daily then
+		if not gardenOf(plr) then return end
+		for i = 1, #Quests.Daily do collect(plr, d, "Day" .. i) end
+		collect(plr, d, "DailyChest")
+	end
+	rollDay(plr, d)
+	changed(plr)
+end
+
+------------------------------------------------------------ gold that was earned: every plus that did not come from a quest
+local function watchGold(plr)
+	local gold = plr:WaitForChild("leaderstats", 20)
+	gold = gold and gold:WaitForChild("Nectar", 20)
+	if not gold then return end
+	while not plr:GetAttribute("GoldReady") do -- the gold you come back with is not earned
+		if not plr.Parent then return end
+		task.wait(0.2)
+	end
+	lastGold[plr], questGold[plr] = gold.Value, 0
+	gold.Changed:Connect(function(v)
+		local plus = v - (lastGold[plr] or v)
+		lastGold[plr] = v
+		if plus <= 0 or plus > 50000 then return end -- the dev mode hands out a million
+		local ours = math.min(plus, questGold[plr] or 0)
+		questGold[plr] = (questGold[plr] or 0) - ours
+		if plus > ours then _G.QuestEvent(plr, "gold", plus - ours) end
+	end)
+end
+
+------------------------------------------------------------ saving
+local function load(plr)
+	local key, ok, saved = "User_" .. plr.UserId, false, nil
+	for try = 1, 4 do
+		ok, saved = pcall(function() return store:GetAsync(key) end)
+		if ok or not plr.Parent then break end
+		task.wait(try * 2)
+	end
+	if not plr.Parent then return end
+	canSave[plr] = ok -- never write over something that could not be read
+	if not ok then warn("[QuestService] could not load quests of " .. plr.UserId .. ": " .. tostring(saved)) end
+	local d = fresh()
+	if type(saved) == "table" then for k, v in pairs(saved) do d[k] = v end end
+	data[plr] = d
+end
+local function save(plr)
+	local d = snapshots[plr] or data[plr]
+	if not d or not canSave[plr] or plr:GetAttribute("SaveOff") then return end -- SaveOff: the garden could not be loaded
+	d = copy(d)
+	local ok, err = pcall(function() store:UpdateAsync("User_" .. plr.UserId, function() return d, { plr.UserId } end) end)
+	if not ok then warn("[QuestService] could not save: " .. tostring(err)) end
+end
+
+local function join(plr)
+	task.spawn(watchGold, plr)
+	load(plr)
+	if not data[plr] then return end
+	local function devMode() -- playing around in dev mode leaves the real progress alone
+		if plr:GetAttribute("DevMode") then
+			snapshots[plr] = snapshots[plr] or copy(data[plr])
+		elseif snapshots[plr] then
+			data[plr], snapshots[plr] = snapshots[plr], nil
+			task.delay(0.5, refreshGarden, plr)
+		end
+		changed(plr)
+	end
+	plr:GetAttributeChangedSignal("DevMode"):Connect(devMode)
+	for _ = 1, 40 do if gardenOf(plr) then break end task.wait(0.25) end
+	if not data[plr] then return end
+	newDay(plr, data[plr])
+	refreshGarden(plr)
+	devMode()
+end
+Players.PlayerAdded:Connect(join)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(join, p) end
+Players.PlayerRemoving:Connect(function(plr)
+	save(plr)
+	data[plr], canSave[plr], snapshots[plr], lastGold[plr], questGold[plr] = nil, nil, nil, nil, nil
+end)
+game:BindToClose(function()
+	local left = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		left += 1
+		task.spawn(function() save(p) left -= 1 end)
+	end
+	while left > 0 do task.wait() end
+end)
+Sync.OnServerEvent:Connect(function(plr) if data[plr] then changed(plr) end end) -- a screen that is ready asks for it
+
+-- dev mode only: finish what is being worked on, to look at everything quickly
+Dev.OnServerEvent:Connect(function(plr, slot)
+	local d = data[plr]
+	if not d or not plr:GetAttribute("DevMode") or type(slot) ~= "string" then return end
+	if table.find(CHAINS, slot) and open(d, slot) then
+		d[slot].p.v = quest(slot, d[slot].s).need
+	elseif d.Daily and string.match(slot, "^Day[123]$") then
+		local i = tonumber(slot:sub(4))
+		d.Daily.q[i].p.v = Quests.byId[d.Daily.ids[i]].need
+	end
+	changed(plr)
+end)
+
+task.spawn(function()
+	local t = 0
+	while true do
+		task.wait(20)
+		t += 1
+		for plr, d in pairs(data) do
+			newDay(plr, d)
+			if t % 6 == 0 then task.spawn(save, plr) end
+		end
+	end
+end)
+
+print("QuestService loaded")

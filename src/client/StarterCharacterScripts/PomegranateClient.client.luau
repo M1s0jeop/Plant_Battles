@@ -11,6 +11,7 @@ local camera = workspace.CurrentCamera
 
 local Abilities = RS:WaitForChild("Abilities")
 local PomegranateThrow = Abilities:WaitForChild("PomegranateThrow")
+local Moves = require(RS:WaitForChild("PomMoves"))
 
 local COOLDOWN = 6
 local MAX_AIM_DIST = 200
@@ -52,4 +53,5 @@ UIS.InputBegan:Connect(function(input, processed)
 
 	lastUsed = tick()
 	PomegranateThrow:FireServer(targetPoint)
+	Moves.toss(char)
 end)

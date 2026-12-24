@@ -25,7 +25,7 @@ local function createDummy()
     dummy.Parent = workspace
     currentDummy = dummy
 
-    local spawnPos = Vector3.new(8, 4, 0)
+    local spawnPos = Vector3.new(19, 31.8, 184) -- plaza in front of the gardens
 
     local function makePart(name, size, offset, color, canCollide)
         local p = Instance.new("Part")

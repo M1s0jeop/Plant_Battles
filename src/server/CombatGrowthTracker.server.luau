@@ -8,13 +8,21 @@ local Prog = require(RS:WaitForChild("PlantProgression"))
 local ATTRIBUTION_RANGE = 120   -- studs; a player within this of the victim can be credited
 local moneyRemainder = {}       -- [userId] = fractional Nectar accumulator
 
-local function awardCombatReward(plr, damage, isKill)
+local function awardCombatReward(plr, damage, isKill, killScale, isPlayerVictim, victimPos)
 	if not plr then return end
-	-- 1. Grant Nectar (money) for buying Seed Packs
+	local scale = killScale or 1
+	local nectarMult, growthMult = 1.0, 1.0
+	if _G.GetWeatherBiomeMultiplier and victimPos then
+		nectarMult, growthMult = _G.GetWeatherBiomeMultiplier(victimPos)
+	end
+
+	-- 1. Grant Nectar (money) — reduced PvE, boosted inside Weather-active biomes
 	local ls = plr:FindFirstChild("leaderstats")
-	local nectar = ls and ls:FindFirstChild("Nectar")
+	local nectar = ls and ls:FindFirstChild("Gold")
 	if nectar then
-		local earned = (damage or 0) * (Prog.MONEY_PER_DAMAGE or 0.5) + (isKill and (Prog.MONEY_PER_KILL or 35) or 0)
+		local dmgRate = isPlayerVictim and (Prog.MONEY_PER_DAMAGE_PLAYER or 0.35) or (Prog.MONEY_PER_DAMAGE_MOB or 0.16)
+		local killRate = isPlayerVictim and (Prog.MONEY_PER_KILL_PLAYER or 45) or (Prog.MONEY_PER_KILL_MOB or 12)
+		local earned = ((damage or 0) * dmgRate + (isKill and (killRate * scale) or 0)) * (nectarMult or 1.0)
 		local total = (moneyRemainder[plr.UserId] or 0) + earned
 		local whole = math.floor(total)
 		moneyRemainder[plr.UserId] = total - whole
@@ -23,20 +31,31 @@ local function awardCombatReward(plr, damage, isKill)
 		end
 	end
 
-	-- 2. Reduce plant stage timers in the player's garden
+	-- 2. Reduce plant stage timers (much lower on mobs compared to players, boosted in Weather biome)
 	if _G.AddCombatGrowth then
-		_G.AddCombatGrowth(plr, damage, isKill)
+		if isKill and scale < 0.65 then
+			_G.AddCombatGrowth(plr, (damage or 0), true, isPlayerVictim, (growthMult or 1.0) * scale)
+		else
+			_G.AddCombatGrowth(plr, damage, isKill, isPlayerVictim, growthMult or 1.0)
+		end
 	end
 end
 
 -- find the player most likely responsible for damage to `victimRoot`:
 -- nearest player (excluding the victim themselves) within range.
 local function creditPlayer(victimModel, victimRoot)
+	-- hits by AI rivals, mobs and lava are nobody's work (RivalBots, MobSpawnerHandler and MapWeather mark them)
+	local now = os.clock()
+	if now - (victimModel:GetAttribute("RivalHitAt") or -9) < 0.1 or now - (victimModel:GetAttribute("NoCredit") or -9) < 0.1 then return nil end
+	if tick() - (victimModel:GetAttribute("LastHitAt") or 0) < 0.25 then -- an ability that says whose hit it was, from however far away (Sunflower Beam)
+		local plr = Players:GetPlayerByUserId(victimModel:GetAttribute("LastHitByUserId") or 0)
+		if plr and plr.Character ~= victimModel then return plr end
+	end
 	local best, bestDist
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local char = plr.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root and char ~= victimModel then
+		if root and char ~= victimModel and not (char:GetAttribute("PvPSafe") and victimModel.Name ~= "Dummy") then
 			local d = (root.Position - victimRoot.Position).Magnitude
 			if d <= ATTRIBUTION_RANGE and (not bestDist or d < bestDist) then
 				best, bestDist = plr, d
@@ -56,21 +75,26 @@ local function watch(model)
 	if not hum or not root then return end
 	tracked[model] = true
 
+	local isPlayerVictim = (Players:GetPlayerFromCharacter(model) ~= nil)
 	local lastHealth = hum.Health
 	hum.HealthChanged:Connect(function(newHealth)
 		local delta = lastHealth - newHealth
 		lastHealth = newHealth
+		if tick() - (model:GetAttribute("HealthResetAt") or 0) < 0.12 then return end -- bonus health that ends is not damage
 		if delta > 0.5 then  -- took damage
 			local plr = creditPlayer(model, root)
 			if plr then
-				awardCombatReward(plr, delta, false)
+				if _G.QuestHit then _G.QuestHit(plr, model, delta, hum) end
+				awardCombatReward(plr, delta, false, 1, isPlayerVictim, root.Position)
 			end
 		end
 	end)
 	hum.Died:Connect(function()
 		local plr = creditPlayer(model, root)
+		if _G.QuestKill then _G.QuestKill(model, hum, plr) end
 		if plr then
-			awardCombatReward(plr, 0, true)  -- kill bonus
+			local scale = model:GetAttribute("KillRewardScale") or 1
+			awardCombatReward(plr, 0, true, scale, isPlayerVictim, root.Position)  -- scaled kill bonus
 		end
 	end)
 end

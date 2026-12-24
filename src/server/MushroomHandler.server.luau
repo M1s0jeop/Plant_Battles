@@ -1,122 +1,22 @@
--- MushroomHandler: drop a spore shroud at your position (Akali W style).
--- While inside: the caster turns invisible (but can still take damage) and
--- gains movement speed. Enemies inside take small poison ticks.
--- Spore particles mark the area for everyone.
-
+-- MushroomHandler: a ring of spores around the spot where you stand (Akali W style). Inside the ring (not in the hole in the middle) the
+-- caster is invisible (but can still take damage) and faster, and enemies are poisoned bit by bit. Mushrooms on heads ripen faster in it.
+-- Only the rules are here (numbers in MushRules); every screen draws it (MushMoves, through MushFX).
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
-
+local Rules = require(RS:WaitForChild("MushRules"))
+local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
 local Abilities = RS:WaitForChild("Abilities")
-local MushroomCloud = Abilities:WaitForChild("MushroomCloud")
+local MushroomCloud, MushFX = Abilities:WaitForChild("MushroomCloud"), Abilities:WaitForChild("MushFX")
+local CLOUD = Rules.CLOUD
+local lastUsed, active = {}, {} -- [player]; active[player] = the middles of their clouds
 
--- Config
-local OUTER_RADIUS = 24       -- outer edge of the donut
-local INNER_RADIUS = 9        -- the hole in the middle (no effects there, like Akali W)
-local DURATION = 11
-local COOLDOWN = 12
-local CASTER_SPEED = 22       -- movement speed while hidden in the shroud
-local POISON_DAMAGE = 3       -- per tick
-local POISON_INTERVAL = 0.5   -- seconds between ticks
-
-local lastUsed = {}
-local activeShrouds = {} -- [player] = true (one shroud per caster)
-
-local function horizontalDist(a, b)
-	local dx, dz = a.X - b.X, a.Z - b.Z
-	return math.sqrt(dx * dx + dz * dz)
+local function inRing(pos, center)
+	local d = ((pos - center) * Vector3.new(1, 0, 1)).Magnitude
+	return d >= CLOUD.inner and d <= CLOUD.outer
 end
-
-local function inDonut(pos, center)
-	local d = horizontalDist(pos, center)
-	return d >= INNER_RADIUS and d <= OUTER_RADIUS
-end
-
-local function makeBoundaryRing(folder, center, radius, color)
-	local segments = 28
-	for i = 1, segments do
-		local a = (i / segments) * math.pi * 2
-		local seg = Instance.new("Part")
-		seg.Size = Vector3.new((2 * math.pi * radius / segments) * 1.05, 0.2, 0.6)
-		seg.Color = color
-		seg.Material = Enum.Material.Neon
-		seg.Transparency = 0.45
-		seg.Anchored = true
-		seg.CanCollide = false
-		seg.CanQuery = false
-		seg.CFrame = CFrame.new(center + Vector3.new(math.cos(a) * radius, 0.1, math.sin(a) * radius))
-			* CFrame.Angles(0, -a + math.pi / 2, 0)
-		seg.Parent = folder
-	end
-end
-
-local function makeShroudVisual(center)
-	local folder = Instance.new("Folder")
-	folder.Name = "MushroomShroud"
-	folder.Parent = workspace
-
-	-- glowing boundary rings so the donut shape reads clearly
-	makeBoundaryRing(folder, center, OUTER_RADIUS, Color3.fromRGB(170, 100, 220))
-	makeBoundaryRing(folder, center, INNER_RADIUS, Color3.fromRGB(120, 60, 170))
-
-	-- spore particle emitters spread along the ring's centerline
-	local midRadius = (INNER_RADIUS + OUTER_RADIUS) / 2
-	local ringWidth = OUTER_RADIUS - INNER_RADIUS
-	local posts = 14
-	for i = 1, posts do
-		local a = (i / posts) * math.pi * 2
-		local pos = center + Vector3.new(math.cos(a) * midRadius, 1.5, math.sin(a) * midRadius)
-		local post = Instance.new("Part")
-		post.Size = Vector3.new(0.2, 0.2, 0.2)
-		post.Position = pos
-		post.Transparency = 1
-		post.Anchored = true
-		post.CanCollide = false
-		post.CanQuery = false
-		post.Parent = folder
-
-		local smoke = Instance.new("ParticleEmitter")
-		smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
-		smoke.Color = ColorSequence.new(Color3.fromRGB(160, 90, 210), Color3.fromRGB(90, 50, 140))
-		smoke.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, ringWidth * 0.45),
-			NumberSequenceKeypoint.new(1, ringWidth * 0.7),
-		})
-		smoke.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.45),
-			NumberSequenceKeypoint.new(0.7, 0.7),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		smoke.Lifetime = NumberRange.new(1.4, 2.4)
-		smoke.Rate = 7
-		smoke.Speed = NumberRange.new(0.5, 1.5)
-		smoke.SpreadAngle = Vector2.new(180, 180)
-		smoke.Parent = post
-
-		local spores = Instance.new("ParticleEmitter")
-		spores.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		spores.Color = ColorSequence.new(Color3.fromRGB(120, 255, 120))
-		spores.Size = NumberSequence.new(0.35)
-		spores.Transparency = NumberSequence.new(0.2, 1)
-		spores.Lifetime = NumberRange.new(1, 2)
-		spores.Rate = 5
-		spores.Speed = NumberRange.new(1, 3)
-		spores.SpreadAngle = Vector2.new(180, 180)
-		spores.Parent = post
-	end
-
-	return folder
-end
-local function setCharacterInvisible(char, invisible, store)
+local function setInvisible(char, invisible, store)
 	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("BasePart") then
-			if invisible then
-				if store[d] == nil then store[d] = d.Transparency end
-				d.Transparency = 1
-			elseif store[d] ~= nil then
-				d.Transparency = store[d]
-			end
-		elseif d:IsA("Decal") then -- face
+		if d:IsA("BasePart") or d:IsA("Decal") then
 			if invisible then
 				if store[d] == nil then store[d] = d.Transparency end
 				d.Transparency = 1
@@ -125,101 +25,78 @@ local function setCharacterInvisible(char, invisible, store)
 			end
 		end
 	end
-	if not invisible then
-		table.clear(store)
+	if not invisible then table.clear(store) end
+	char:SetAttribute("SporeHidden", invisible or nil)
+end
+local function poison(owner, center, shadow) -- everybody inside, once
+	local hit = {}
+	for _, e in ipairs(Combat.targets(owner, owner.Character)) do
+		if e.root.Name == "HumanoidRootPart" and inRing(e.root.Position, center) and Combat.hurt(e, owner, CLOUD.damage) then hit[#hit + 1] = e.model end
 	end
+	if #hit > 0 then MushFX:FireAllClients("cough", hit, shadow) end
 end
 
-MushroomCloud.OnServerEvent:Connect(function(caster)
-	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
-	if activeShrouds[caster] then return end
-
-	local char = caster.Character
-	if not char then return end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then return end
-
-	lastUsed[caster] = now
-	activeShrouds[caster] = true
-
-	local center = root.Position
-	local folder = makeShroudVisual(center)
-
-	local transparencyStore = {}
-	local casterHidden = false
-	local origNameDistance = hum.DisplayDistanceType
-	local origWS = nil
-	local poisonAcc = 0
-	local startTime = tick()
-	local victimsLastTick = {}
-
+local function open(owner, body, root, secs, shadow)
+	local id, center = Combat.id(), root.Position
+	active[owner] = active[owner] or {}
+	active[owner][id] = center
+	MushFX:FireAllClients("cloud", id, body, center, secs, shadow)
+	local store, hidden, origWS, acc, t = {}, false, nil, 0, 0
+	local hum = body:FindFirstChildOfClass("Humanoid")
+	local nameShown = hum and hum.DisplayDistanceType
 	local conn
-	local function cleanup()
-		if conn then conn:Disconnect() end
-		activeShrouds[caster] = nil
-		local c = caster.Character
-		if c then
-			setCharacterInvisible(c, false, transparencyStore)
-			local h = c:FindFirstChildOfClass("Humanoid")
-			if h then
-				h.DisplayDistanceType = origNameDistance
-				if origWS then h.WalkSpeed = origWS end
-			end
+	local function show()
+		hidden = false
+		setInvisible(body, false, store)
+		if hum then
+			hum.DisplayDistanceType = nameShown
+			if origWS then hum.WalkSpeed = origWS end
 		end
-		-- let lingering particles fade naturally, hide ring segments, then remove
-		for _, d in ipairs(folder:GetDescendants()) do
-			if d:IsA("ParticleEmitter") then d.Enabled = false end
-			if d:IsA("BasePart") then d.Transparency = 1 end
-		end
-		Debris:AddItem(folder, 2.5)
+		MushFX:FireAllClients("veil", body, false, shadow)
 	end
-
 	conn = RunService.Heartbeat:Connect(function(dt)
-		local c = caster.Character
-		local r = c and c:FindFirstChild("HumanoidRootPart")
-		local h = c and c:FindFirstChildOfClass("Humanoid")
-		if not r or not h or h.Health <= 0 or tick() - startTime > DURATION then
-			cleanup()
+		t += dt
+		if t > secs or not owner.Parent or not body.Parent or not root.Parent or (not shadow and (not hum or hum.Health <= 0)) then
+			conn:Disconnect()
+			if active[owner] then active[owner][id] = nil end
+			if hidden then show() end
+			if t <= secs then MushFX:FireAllClients("cloudEnd", id) end
 			return
 		end
-
-		-- caster: invisible + fast while inside the shroud
-		local inside = inDonut(r.Position, center)
-		if inside and not casterHidden then
-			casterHidden = true
-			setCharacterInvisible(c, true, transparencyStore)
-			h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-			origWS = origWS or h.WalkSpeed
-			h.WalkSpeed = CASTER_SPEED
-		elseif not inside and casterHidden then
-			casterHidden = false
-			setCharacterInvisible(c, false, transparencyStore)
-			h.DisplayDistanceType = origNameDistance
-			if origWS then h.WalkSpeed = origWS end
+		if not shadow then
+			local inside = inRing(root.Position, center)
+			if inside and not hidden then
+				hidden = true
+				setInvisible(body, true, store)
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				origWS = origWS or hum.WalkSpeed
+				hum.WalkSpeed = CLOUD.speed
+				MushFX:FireAllClients("veil", body, true, shadow)
+			elseif hidden and not inside then show() end
 		end
-
-		-- enemies: poison ticks while inside
-		poisonAcc = poisonAcc + dt
-		if poisonAcc >= POISON_INTERVAL then
-			poisonAcc = poisonAcc - POISON_INTERVAL
-			for _, model in ipairs(workspace:GetChildren()) do
-				if model:IsA("Model") and model ~= c then
-					local mRoot = model:FindFirstChild("HumanoidRootPart")
-					local mHum = model:FindFirstChildOfClass("Humanoid")
-					if mRoot and mHum and mHum.Health > 0
-						and inDonut(mRoot.Position, center) then
-						mHum:TakeDamage(POISON_DAMAGE)
-					end
-				end
-			end
+		acc += dt
+		if acc >= CLOUD.every then
+			acc -= CLOUD.every
+			poison(owner, center, shadow)
 		end
 	end)
-end)
+end
+_G.MushAPI = _G.MushAPI or {}
+_G.MushAPI.cloud = open -- for the pomegranate's shadow clone
+_G.MushAPI.inCloud = function(owner, pos)
+	for _, center in pairs(active[owner] or {}) do if inRing(pos, center) then return true end end
+	return false
+end
 
-game.Players.PlayerRemoving:Connect(function(player)
-	lastUsed[player] = nil
+MushroomCloud.OnServerEvent:Connect(function(player)
+	local now = os.clock()
+	if now - (lastUsed[player] or -99) < CLOUD.cooldown - 0.1 then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	lastUsed[player] = now
+	open(player, char, root, CLOUD.time, false)
 end)
-
+game:GetService("Players").PlayerRemoving:Connect(function(player) lastUsed[player], active[player] = nil, nil end)
 print("MushroomHandler loaded!")

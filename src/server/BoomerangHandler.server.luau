@@ -1,170 +1,108 @@
--- BoomerangHandler: a banana boomerang. Hold to charge -> flies farther, but a
--- farther throw takes longer to come back. It PIERCES enemies (damaging each),
--- and BOUNCES back early if it hits terrain/walls. Returns to the caster's hand.
+-- BoomerangHandler: a banana boomerang. Hold to charge -> flies farther, but a farther throw takes longer to come back.
+-- It PIERCES enemies (damaging each), and BOUNCES back early if it hits terrain/walls. Returns to the caster's hand.
 -- The only cooldown is waiting for it to return (one out at a time per player).
+-- Here are only the rules. The flight itself is calculated by BananaPath, the same here and on every screen (BananaMoves draws it).
 
 local RS = game:GetService("ReplicatedStorage")
+local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
+local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Path = require(RS:WaitForChild("BananaPath"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local BoomerangThrow = Abilities:WaitForChild("BoomerangThrow")
 local BoomerangReturn = Abilities:WaitForChild("BoomerangReturn")
+local BananaFX = Abilities:WaitForChild("BananaFX")
 
 -- Config
-local MIN_RANGE = 30
-local MAX_RANGE = 110
-local SPEED = 95             -- travel speed (studs/s), constant out & back
 local DAMAGE = 18            -- per enemy hit
 local HIT_COOLDOWN = 0.4     -- same enemy can't be re-hit faster than this (per pass)
-local SPIN = 25              -- visual spin rate
-local BANANA = Color3.fromRGB(245, 220, 70)
-local BANANA_TIP = Color3.fromRGB(120, 92, 38)
+local HIT_REACH = 4.5
 
 local active = {} -- [player] = true while a boomerang is out
+local lastId = 0
 
-local function buildBoomerang()
-	local model = Instance.new("Model")
-	model.Name = "BananaBoomerang"
-	model.Parent = workspace
-	-- two curved banana arms meeting at an elbow (boomerang shape)
-	local hub = Instance.new("Part")
-	hub.Name = "Hub"
-	hub.Size = Vector3.new(1.6, 0.8, 1.6)
-	hub.Color = BANANA
-	hub.Material = Enum.Material.SmoothPlastic
-	hub.Anchored = true
-	hub.CanCollide = false
-	hub.CanQuery = false
-	hub.Parent = model
-	model.PrimaryPart = hub
-	for _, ang in ipairs({35, -35}) do
-		local arm = Instance.new("Part")
-		arm.Name = "Arm"
-		arm.Size = Vector3.new(1.4, 0.7, 5)
-		arm.Color = BANANA
-		arm.Material = Enum.Material.SmoothPlastic
-		arm.Anchored = true
-		arm.CanCollide = false
-		arm.CanQuery = false
-		arm.CFrame = hub.CFrame * CFrame.Angles(0, math.rad(ang), 0) * CFrame.new(0, 0, -2.2)
-		arm.Parent = model
-		-- brown tip
-		local tip = Instance.new("Part")
-		tip.Size = Vector3.new(1.3, 0.7, 1.2)
-		tip.Color = BANANA_TIP
-		tip.Material = Enum.Material.SmoothPlastic
-		tip.Anchored = true
-		tip.CanCollide = false
-		tip.CanQuery = false
-		tip.CFrame = hub.CFrame * CFrame.Angles(0, math.rad(ang), 0) * CFrame.new(0, 0, -4.4)
-		tip.Parent = model
+local function nearest(a, b, p) -- distance from p to the way flown this frame
+	local d = b - a
+	local k = d.Magnitude > 0.01 and math.clamp((p - a):Dot(d) / d:Dot(d), 0, 1) or 0
+	return (a + d * k - p).Magnitude
+end
+
+-- o = { char, root, dir, range, skip, owner = who is not hit, shadow, damage, reach, done }; the shadow clone throws with it too (_G.BananaAPI)
+local function throw(o)
+	lastId += 1
+	local char, root, dir = o.char, o.root, o.dir
+	local from = Path.hand(root)
+	local dist, wall = Path.reach(from, dir, o.range, o.skip)
+	BananaFX:FireAllClients("rang", lastId, char, from, dir, dist, wall, o.shadow)
+
+	local turn, outTime = from + dir * dist, Path.outTime(dist, wall)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local t, pos, homeDist, side = 0, from, nil, nil
+	local spent = false -- a kiwi stopped it on the way back: it hurts nobody any more
+	local hitTimes = {} -- [humanoid] = last hit (re-damage on the return pass)
+	local conn
+	local function finish()
+		conn:Disconnect()
+		if o.done then o.done() end
 	end
-	return model
+	conn = RunService.Heartbeat:Connect(function(dt)
+		if not char.Parent or not root.Parent or (hum and hum.Health <= 0) then finish() return end
+		t += dt
+		local new, f
+		if t < outTime then
+			new = from + dir * Path.out(t, dist, wall)
+		else
+			local hand = Path.hand(root)
+			if not homeDist then
+				homeDist = math.max((hand - turn).Magnitude, 6)
+				side = dir:Cross(Vector3.yAxis)
+				side = side.Magnitude > 0.05 and side.Unit or Vector3.xAxis
+			end
+			f = Path.home(t - outTime, homeDist)
+			new = Path.back(turn, hand, side, f, homeDist)
+		end
+		if not spent and KiwiGuard.block(pos, new, 1, o.owner or char) then
+			if t < outTime then turn, outTime = new, t else spent = true end -- on the way out it bounces off and comes straight home
+			BananaFX:FireAllClients("clank", char, new, spent)
+		end
+		-- PIERCE: damage every enemy in contact, no stopping
+		for _, e in ipairs(spent and {} or CombatTargets.getAll(o.owner or char)) do
+			local size = e.model:GetAttribute("IsBoss") and 3 or 0 -- a boss is much wider than its root
+			if nearest(pos, new, e.root.Position) <= (o.reach or HIT_REACH) + size then
+				local last = hitTimes[e.hum]
+				if not last or os.clock() - last > HIT_COOLDOWN then
+					hitTimes[e.hum] = os.clock()
+					e.hum:TakeDamage(o.damage or DAMAGE)
+					BananaFX:FireAllClients("cut", e.model, new, homeDist and -dir or dir, char, o.shadow)
+				end
+			end
+		end
+		pos = new
+		if f and f >= 1 then finish() end -- caught!
+	end)
 end
 
 BoomerangThrow.OnServerEvent:Connect(function(caster, dir, chargeFrac)
 	if active[caster] then return end -- one out at a time = the "cooldown"
-	if typeof(dir) ~= "Vector3" then return end
+	if typeof(dir) ~= "Vector3" or dir ~= dir then return end
 	chargeFrac = math.clamp(tonumber(chargeFrac) or 0, 0, 1)
-
 	local char = caster.Character
-	if not char then return end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then BoomerangReturn:FireClient(caster) return end
 
 	active[caster] = true
-
-	-- use the FULL 3D aim direction (including up/down pitch), not flattened
-	local aimDir = dir
-	if aimDir.Magnitude < 0.01 then aimDir = root.CFrame.LookVector end
-	aimDir = aimDir.Unit
-
-	local range = MIN_RANGE + (MAX_RANGE - MIN_RANGE) * chargeFrac
-	local model = buildBoomerang()
-	local startPos = root.Position + Vector3.new(0, 2.5, 0) + aimDir * 2
-	model:PivotTo(CFrame.new(startPos))
-
-	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = {char, model}
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-
-	local hitTimes = {} -- [humanoid] = last hit tick (re-damage on the return pass)
-
-	task.spawn(function()
-		local pos = startPos
-		local phase = "out"        -- out -> back
-		local traveled = 0
-		local spin = 0
-		local apex = startPos + aimDir * range
-
-		while model.Parent do
-			local dt = RunService.Heartbeat:Wait()
-			spin = spin + dt * SPIN
-
-			local target, moveDir
-			if phase == "out" then
-				moveDir = aimDir
-			else
-				-- home back to the (possibly moved) caster
-				local c = caster.Character
-				local cr = c and c:FindFirstChild("HumanoidRootPart")
-				if not cr then model:Destroy(); active[caster] = nil; return end
-				local toCaster = (cr.Position + Vector3.new(0, 2.5, 0)) - pos
-				if toCaster.Magnitude < 4 then
-					-- caught!
-					model:Destroy()
-					active[caster] = nil
-					BoomerangReturn:FireClient(caster)
-					return
-				end
-				moveDir = toCaster.Unit
-			end
-
-			local step = SPEED * dt
-			local newPos = pos + moveDir * step
-
-			-- terrain/wall bounce: if the path hits a non-character solid, flip to return
-			if phase == "out" then
-				local hit = workspace:Raycast(pos, newPos - pos, rp)
-				if hit then
-					local m = hit.Instance:FindFirstAncestorOfClass("Model")
-					local isChar = m and m:FindFirstChildOfClass("Humanoid")
-					if not isChar then
-						phase = "back"   -- bounced off terrain
-						pos = hit.Position - moveDir * 1
-						model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, spin, 0))
-						continue
-					end
-				end
-				traveled = traveled + step
-				if traveled >= range then phase = "back" end  -- reached apex, come back
-			end
-
-			pos = newPos
-			model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, spin, 0))
-
-			-- PIERCE: damage every enemy in contact, no stopping
-			for _, em in ipairs(workspace:GetChildren()) do
-				if em:IsA("Model") and em ~= char and em ~= model then
-					local eHum = em:FindFirstChildOfClass("Humanoid")
-					local eRoot = em:FindFirstChild("HumanoidRootPart")
-					if eHum and eRoot and eHum.Health > 0 then
-						if (eRoot.Position - pos).Magnitude <= 4.5 then
-							local last = hitTimes[eHum]
-							if not last or tick() - last > HIT_COOLDOWN then
-								hitTimes[eHum] = tick()
-								eHum:TakeDamage(DAMAGE)
-							end
-						end
-					end
-				end
-			end
-		end
+	if dir.Magnitude < 0.01 then dir = root.CFrame.LookVector end
+	throw({ char = char, root = root, dir = dir.Unit, range = Path.range(chargeFrac), skip = { char }, done = function()
 		active[caster] = nil
-	end)
+		if caster.Parent then BoomerangReturn:FireClient(caster) end
+	end })
 end)
 
-game.Players.PlayerRemoving:Connect(function(p) active[p] = nil end)
+Players.PlayerRemoving:Connect(function(p) active[p] = nil end)
+_G.BananaAPI = _G.BananaAPI or {}
+_G.BananaAPI.rang = throw
 
 print("BoomerangHandler loaded!")

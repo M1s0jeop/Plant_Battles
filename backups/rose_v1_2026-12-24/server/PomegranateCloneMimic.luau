@@ -1,0 +1,1054 @@
+-- PomegranateCloneMimic: Mimics all user abilities from the Pomegranate Shadow clone's position.
+-- Aimed abilities converge on the player's cursor/direction; melee & AoE abilities fire around the clone.
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local Abilities = RS:WaitForChild("Abilities")
+local VineFX = Abilities:WaitForChild("VineFX")
+local BananaFX = Abilities:WaitForChild("BananaFX")
+local TrapFX = Abilities:WaitForChild("TrapFX")
+local OnionFX = Abilities:WaitForChild("OnionFX")
+local MelonFX = Abilities:WaitForChild("MelonFX")
+local MelonRules = require(RS:WaitForChild("MelonRules"))
+
+local Mimic = {}
+
+-- Weak caches so overlapping clone animations never corrupt the Dummy's resting C0 joints
+local restingJointC0 = setmetatable({}, { __mode = "k" })
+local jointAnimToken = setmetatable({}, { __mode = "k" })
+
+local SHADOW_CRIMSON = Color3.fromRGB(205, 32, 68)
+local SHADOW_BRIGHT = Color3.fromRGB(255, 75, 110)
+
+function Mimic.isAliveClone(st)
+	return st
+		and st.model and st.model.Parent
+		and st.root and st.root.Parent
+		and tick() <= st.expiresAt
+end
+
+function Mimic.getEnemyModels(casterChar)
+	local results = {}
+	local seen = {}
+	local owner = Players:GetPlayerFromCharacter(casterChar)
+	local mine = owner and owner.UserId or 0 -- the caster's own flytrap sentries are no enemies
+
+	local function collect(container)
+		if not container then return end
+		for _, m in ipairs(container:GetChildren()) do
+			if m:IsA("Model")
+				and m ~= casterChar
+				and m:GetAttribute("Owner") ~= mine
+				and m.Name ~= "Gardener"
+				and not m:GetAttribute("IsShadowClone")
+				and not m:GetAttribute("PvPSafe")
+				and not seen[m]
+			then
+				seen[m] = true
+				local root = m:FindFirstChild("HumanoidRootPart")
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if root and hum and hum.Health > 0 then
+					table.insert(results, { model = m, root = root, hum = hum })
+				end
+			end
+		end
+	end
+
+	collect(workspace)
+	local mapFolder = workspace:FindFirstChild("Map")
+	collect(mapFolder and mapFolder:FindFirstChild("ActiveMobs"))
+
+	return results
+end
+
+function Mimic.buildExclude(casterChar, cloneModel, extra)
+	local list = {}
+	if casterChar then table.insert(list, casterChar) end
+	if cloneModel then table.insert(list, cloneModel) end
+	local clonesFolder = workspace:FindFirstChild("ShadowClones")
+	if clonesFolder then table.insert(list, clonesFolder) end
+	if extra then
+		for _, item in ipairs(extra) do
+			table.insert(list, item)
+		end
+	end
+	return list
+end
+
+function Mimic.groundY(pos, extraIgnore)
+	local list = {}
+	if extraIgnore then
+		for _, inst in ipairs(extraIgnore) do
+			table.insert(list, inst)
+		end
+	end
+	local clonesFolder = workspace:FindFirstChild("ShadowClones")
+	if clonesFolder then table.insert(list, clonesFolder) end
+	local mapFolder = workspace:FindFirstChild("Map")
+	local activeMobs = mapFolder and mapFolder:FindFirstChild("ActiveMobs")
+	if activeMobs then table.insert(list, activeMobs) end
+	for _, m in ipairs(workspace:GetChildren()) do -- nobody's head is ground
+		if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then table.insert(list, m) end
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = list
+	local hit = workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -60, 0), rp)
+	return hit and hit.Position.Y or pos.Y
+end
+
+function Mimic.faceCloneToward(cloneRoot, worldPosOrDir, isDir)
+	if not cloneRoot or not cloneRoot.Parent then return Vector3.new(0, 0, -1) end
+	local dir
+	if isDir then
+		dir = Vector3.new(worldPosOrDir.X, 0, worldPosOrDir.Z)
+	else
+		dir = Vector3.new(worldPosOrDir.X - cloneRoot.Position.X, 0, worldPosOrDir.Z - cloneRoot.Position.Z)
+	end
+	if dir.Magnitude < 0.01 then
+		local look = cloneRoot.CFrame.LookVector
+		dir = Vector3.new(look.X, 0, look.Z)
+		if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, -1) end
+	end
+	dir = dir.Unit
+	cloneRoot.CFrame = CFrame.lookAt(cloneRoot.Position, cloneRoot.Position + dir)
+	return dir
+end
+
+local function tweenJoint(joint, targetOffset, inTime, holdTime, outTime)
+	if not joint or not joint:IsA("Motor6D") then return end
+	local orig = restingJointC0[joint]
+	if not orig then
+		orig = joint.C0
+		restingJointC0[joint] = orig
+	end
+	local token = (jointAnimToken[joint] or 0) + 1
+	jointAnimToken[joint] = token
+
+	TweenService:Create(joint, TweenInfo.new(inTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		C0 = orig * targetOffset,
+	}):Play()
+
+	if outTime and outTime > 0 then
+		task.delay(inTime + (holdTime or 0.05), function()
+			if joint and joint.Parent and jointAnimToken[joint] == token then
+				TweenService:Create(joint, TweenInfo.new(outTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					C0 = orig,
+				}):Play()
+			end
+		end)
+	end
+end
+
+function Mimic.animateClone(cloneModel, style)
+	if not cloneModel or not cloneModel.Parent then return end
+	local torso = cloneModel:FindFirstChild("Torso")
+	local root = cloneModel:FindFirstChild("HumanoidRootPart")
+	if not torso or not root then return end
+
+	local rShoulder = torso:FindFirstChild("Right Shoulder")
+	local lShoulder = torso:FindFirstChild("Left Shoulder")
+	local rJoint = root:FindFirstChild("RootJoint")
+
+	if style == "throw" then
+		tweenJoint(rShoulder, CFrame.Angles(0, 0, math.rad(105)), 0.12, 0.08, 0.18)
+	elseif style == "slash" then
+		tweenJoint(rShoulder, CFrame.Angles(math.rad(-25), math.rad(55), math.rad(90)), 0.14, 0.08, 0.16)
+	elseif style == "slam" then
+		tweenJoint(rShoulder, CFrame.Angles(0, 0, math.rad(145)), 0.14, 0.12, 0.22)
+		tweenJoint(lShoulder, CFrame.Angles(0, 0, math.rad(-145)), 0.14, 0.12, 0.22)
+	elseif style == "channel" then
+		tweenJoint(rShoulder, CFrame.Angles(0, 0, math.rad(88)), 0.14, 0.45, 0.2)
+		tweenJoint(lShoulder, CFrame.Angles(0, 0, math.rad(-88)), 0.14, 0.45, 0.2)
+	elseif style == "buff" then
+		tweenJoint(rShoulder, CFrame.Angles(0, 0, math.rad(45)), 0.15, 0.25, 0.2)
+		tweenJoint(lShoulder, CFrame.Angles(0, 0, math.rad(-45)), 0.15, 0.25, 0.2)
+	elseif style == "spin360" then
+		tweenJoint(rShoulder, CFrame.Angles(0, 0, math.rad(95)), 0.08, 0.22, 0.16)
+		if rJoint and rJoint:IsA("Motor6D") then
+			local orig = restingJointC0[rJoint]
+			if not orig then
+				orig = rJoint.C0
+				restingJointC0[rJoint] = orig
+			end
+			local token = (jointAnimToken[rJoint] or 0) + 1
+			jointAnimToken[rJoint] = token
+			local startT = tick()
+			task.spawn(function()
+				while tick() - startT < 0.22 do
+					if not rJoint.Parent or jointAnimToken[rJoint] ~= token then return end
+					local alpha = math.clamp((tick() - startT) / 0.22, 0, 1)
+					rJoint.C0 = orig * CFrame.Angles(0, 0, alpha * math.pi * 2)
+					RunService.Heartbeat:Wait()
+				end
+				if rJoint.Parent and jointAnimToken[rJoint] == token then
+					rJoint.C0 = orig
+				end
+			end)
+		end
+	end
+end
+
+function Mimic.cleanupChannels(st)
+	if not st or not st.channels then return end
+	for k, cleanupFn in pairs(st.channels) do
+		if type(cleanupFn) == "function" then
+			pcall(cleanupFn)
+		elseif type(cleanupFn) == "table" and type(cleanupFn.stop) == "function" then
+			pcall(cleanupFn.stop)
+		end
+		st.channels[k] = nil
+	end
+end
+
+-- Shared helper: apply AoE damage around a world position to living non-caster enemies
+local function applyAoEDamage(casterChar, centerPos, radius, damage, onHitEach)
+	local hits = 0
+	for _, entry in ipairs(Mimic.getEnemyModels(casterChar)) do
+		if (entry.root.Position - centerPos).Magnitude <= radius then
+			hits += 1
+			entry.hum:TakeDamage(damage)
+			if onHitEach then
+				onHitEach(entry.model, entry.root, entry.hum)
+			end
+		end
+	end
+	return hits
+end
+
+-- Shared helper: resolve target human/model from a raycast Hit instance (including ActiveMobs & Walnut nuts)
+local function resolveHitHumanoid(hitInst, casterChar)
+	local m = hitInst and hitInst:FindFirstAncestorOfClass("Model")
+	if not m or m == casterChar or m.Name == "Gardener" or m:GetAttribute("IsShadowClone") then
+		return nil, nil, nil
+	end
+	local hum = m:FindFirstChildOfClass("Humanoid")
+	local root = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+	if hum and hum.Health > 0 then
+		return m, hum, root
+	end
+	return nil, nil, nil
+end
+
+-- Shared helper: ballistic projectile runner from clone origin toward targetPoint
+local function launchArcProjectile(origin, vel, gravity, part, ignoreList, maxTime, onStep, onHit)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = ignoreList
+
+	task.spawn(function()
+		local pos = origin
+		local v = vel
+		local elapsed = 0
+		local who
+		for _, x in ipairs(ignoreList) do who = who or Players:GetPlayerFromCharacter(x) end
+		while elapsed < maxTime and part.Parent do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed += dt
+			local newVel = v + Vector3.new(0, -gravity, 0) * dt
+			local newPos = pos + v * dt
+			if KiwiGuard.block(pos, newPos, 0.6, who, maxTime <= 1.2 and 0.2 or 1) then break end -- the short ones are volleys
+			local res = workspace:Raycast(pos, newPos - pos, rp)
+			if res then
+				if onHit then onHit(res, pos, elapsed) end
+				break
+			end
+			pos = newPos
+			v = newVel
+			if onStep then
+				onStep(pos, v, dt, elapsed)
+			else
+				part.Position = pos
+			end
+		end
+		if part.Parent then part:Destroy() end
+	end)
+end
+
+-- ============================================================
+-- ABILITY HANDLERS (ALL PLANT ABILITIES)
+-- ============================================================
+local HANDLERS = {}
+
+-- 1. Pomegranate Throw
+HANDLERS.PomegranateThrow = function(caster, st, targetPoint)
+	if typeof(targetPoint) ~= "Vector3" then return end
+	Mimic.faceCloneToward(st.root, targetPoint, false)
+	Mimic.animateClone(st.model, "throw")
+	if _G.PomegranateAPI then
+		_G.PomegranateAPI.throw(caster, st.model, st.root, targetPoint, Mimic.buildExclude(caster.Character, st.model), true)
+	end
+end
+
+-- 2. Tomato: the clone throws the same one (TomatoHandler)
+HANDLERS.TomatoThrow = function(caster, st, targetPoint)
+	if typeof(targetPoint) ~= "Vector3" or not (_G.TomatoAPI and _G.TomatoAPI.throw) then return end
+	Mimic.faceCloneToward(st.root, targetPoint, false)
+	Mimic.animateClone(st.model, "throw")
+	_G.TomatoAPI.throw(caster, st.model, st.root, targetPoint, Mimic.buildExclude(caster.Character, st.model), true)
+end
+
+-- 3. Cherry Tomato Barrage (CherryBarrageHandler)
+HANDLERS.CherryBarrage = function(caster, st, targetPoint)
+	if typeof(targetPoint) ~= "Vector3" or not (_G.TomatoAPI and _G.TomatoAPI.barrage) then return end
+	Mimic.faceCloneToward(st.root, targetPoint, false)
+	Mimic.animateClone(st.model, "throw")
+	_G.TomatoAPI.barrage(caster, st.model, st.root, targetPoint, Mimic.buildExclude(caster.Character, st.model), true)
+end
+
+-- 4. Kiwi Ball: the clone throws one of its own, half as strong; the second press lets both burst (KiwiTossHandler)
+HANDLERS.KiwiToss = function(caster, st, targetPoint)
+	if typeof(targetPoint) ~= "Vector3" or not _G.KiwiBallAPI then return end
+	Mimic.faceCloneToward(st.root, targetPoint, false)
+	Mimic.animateClone(st.model, "throw")
+	_G.KiwiBallAPI.press(caster, st.model, st.root, targetPoint, true)
+end
+
+-- 5. Peel Trap (thrown and drawn like the hero's: PeelTrapHandler)
+HANDLERS.PeelThrow = function(caster, st, targetPos)
+	if typeof(targetPos) ~= "Vector3" or not (_G.BananaAPI and _G.BananaAPI.peel) then return end
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.faceCloneToward(cloneRoot, targetPos, false)
+	Mimic.animateClone(st.model, "throw")
+
+	local flatOff = Vector3.new(targetPos.X - cloneRoot.Position.X, 0, targetPos.Z - cloneRoot.Position.Z)
+	if flatOff.Magnitude > 75 then
+		local clamped = cloneRoot.Position + flatOff.Unit * 75
+		targetPos = Vector3.new(clamped.X, targetPos.Y, clamped.Z)
+	end
+
+	local skip = Mimic.buildExclude(char, st.model)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = skip
+	_G.BananaAPI.peel({
+		char = char, thrower = st.model, from = cloneRoot.Position + cloneRoot.CFrame.LookVector * 2 + Vector3.new(0, 2.5, 0), target = targetPos,
+		skip = skip, params = params, shadow = true, gravity = 70, flight = 0.55, radius = 4, life = 12, damage = 12,
+		slip = function(entry) entry.root.AssemblyLinearVelocity = Vector3.new(0, 28, 0) end,
+	})
+end
+
+-- 6. Digestive Dissolve (Acid Puddle)
+HANDLERS.AcidSpit = function(caster, st, targetPos)
+	if typeof(targetPos) ~= "Vector3" then return end
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.faceCloneToward(cloneRoot, targetPos, false)
+	Mimic.animateClone(st.model, "throw")
+
+	local flatOff = Vector3.new(targetPos.X - cloneRoot.Position.X, 0, targetPos.Z - cloneRoot.Position.Z)
+	if flatOff.Magnitude > 70 then
+		local clamped = cloneRoot.Position + flatOff.Unit * 70
+		targetPos = Vector3.new(clamped.X, targetPos.Y, clamped.Z)
+	end
+	if not (_G.TrapAPI and _G.TrapAPI.pour) then return end
+	local gy = Mimic.groundY(targetPos, { char, st.model })
+	_G.TrapAPI.pour({ -- the same pool as the hero's (AcidPuddleHandler), weaker: no slow, no broken armor, half the snap
+		char = char, owner = caster, thrower = st.model, from = cloneRoot.Position, center = Vector3.new(targetPos.X, gy, targetPos.Z), shadow = true, snap = 0.5,
+	})
+end
+
+-- 7. Sunflare Flash
+HANDLERS.SunflareShine = function(caster, st, on)
+	if not (_G.SunAPI and _G.SunAPI.shine) then return end
+	if st.channels.sunshine then st.channels.sunshine.stop() st.channels.sunshine = nil end
+	if on == false then return end
+	st.channels.sunshine = _G.SunAPI.shine({ owner = caster, char = caster.Character, body = st.model, root = st.root, shadow = true })
+end
+
+-- 8. Puff Mine: a smaller one that leaves no cloud in the wind (PuffMineHandler)
+HANDLERS.PlacePuffMine = function(caster, st, targetPoint)
+	if typeof(targetPoint) ~= "Vector3" or not (_G.MushAPI and _G.MushAPI.mine) then return end
+	local cloneRoot = st.root
+	Mimic.faceCloneToward(cloneRoot, targetPoint, false)
+	Mimic.animateClone(st.model, "throw")
+	local flat = Vector3.new(targetPoint.X - cloneRoot.Position.X, 0, targetPoint.Z - cloneRoot.Position.Z)
+	local pos = (flat.Magnitude > 120) and (cloneRoot.Position + flat.Unit * 120) or targetPoint
+	pos += Vector3.new(cloneRoot.CFrame.RightVector.X, 0, cloneRoot.CFrame.RightVector.Z) * 3 -- next to the hero's
+	local ground = Vector3.new(pos.X, Mimic.groundY(pos, { caster.Character, st.model }), pos.Z)
+	RS.Abilities.MushFX:FireAllClients("sow", st.model, ground, true)
+	_G.MushAPI.mine(caster, ground, true)
+end
+
+-- 9. Banana Boomerang (flies and is drawn like the hero's: BoomerangHandler)
+HANDLERS.BoomerangThrow = function(caster, st, dir, chargeFrac, point)
+	if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.01 or not (_G.BananaAPI and _G.BananaAPI.rang) then return end
+	local char = caster.Character
+	local cloneRoot = st.root
+	if typeof(point) == "Vector3" and (point - cloneRoot.Position).Magnitude > 4 then dir = point - cloneRoot.Position - Vector3.new(0, 1.3, 0) end
+	dir = dir.Unit
+	Mimic.faceCloneToward(cloneRoot, dir, true)
+	Mimic.animateClone(st.model, "throw")
+	_G.BananaAPI.rang({
+		char = st.model, root = cloneRoot, dir = dir, range = 25 + math.clamp(tonumber(chargeFrac) or 0.5, 0, 1) * 60,
+		skip = Mimic.buildExclude(char, st.model), owner = char, shadow = true, damage = 20, reach = 4.2,
+	})
+end
+
+-- 10. Watermelon Minigun (Channeled): a second, shadowy gun with half the damage (WatermelonMachinegunHandler)
+HANDLERS.WatermelonMachinegunStart = function(caster, st)
+	if st.channels.minigun then st.channels.minigun.stop() end
+	if not (_G.MelonAPI and _G.MelonAPI.gun) then return end
+	local gun = _G.MelonAPI.gun({ owner = caster, body = st.model, root = st.root, shadow = true, onEnd = function() st.channels.minigun = nil end })
+	st.channels.minigun = {
+		stop = gun.stop,
+		setAim = function(dir)
+			if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.01 then return end
+			gun.aim(dir)
+			Mimic.faceCloneToward(st.root, dir.Unit, true)
+		end,
+	}
+end
+
+HANDLERS.WatermelonMachinegunAim = function(_, st, aimDir)
+	if st.channels.minigun then
+		st.channels.minigun.setAim(aimDir)
+	end
+end
+
+HANDLERS.WatermelonMachinegunStop = function(_, st)
+	if st.channels.minigun then
+		st.channels.minigun.stop()
+	end
+end
+
+-- 11. Sunflower Beam (Channeled)
+HANDLERS.SunflowerStart = function(caster, st)
+	if st.channels.sunbeam then st.channels.sunbeam.stop() end
+	if not (_G.SunAPI and _G.SunAPI.tower) then return end
+	local tower = _G.SunAPI.tower({ -- a second, shadowy tower: half the damage (SunflowerHandler)
+		owner = caster, char = caster.Character, body = st.model, root = st.root, shadow = true,
+		onEnd = function() st.channels.sunbeam = nil end,
+	})
+	st.channels.sunbeam = { stop = tower.stop, setAim = tower.aim }
+end
+
+HANDLERS.SunflowerAim = function(_, st, dir)
+	if st.channels.sunbeam then
+		st.channels.sunbeam.setAim(dir)
+	end
+end
+
+HANDLERS.SunflowerStop = function(_, st)
+	if st.channels.sunbeam then
+		st.channels.sunbeam.stop()
+	end
+end
+
+-- 12. Coconut Cannon: a second cannon next to the shadow clone (drawn by CocoCannon, the coconuts fly in CannonHandler)
+local CocoRules = require(RS:WaitForChild("CocoRules"))
+HANDLERS.CannonStart = function(_, st, aim)
+	if st.channels.cannon then return end
+	local base = CocoRules.ground(st.root.Position, 2) or st.root.Position - Vector3.new(0, 3, 0)
+	local gun = { base = base, ammo = CocoRules.AMMO, shotAt = 0 }
+	st.channels.cannon = gun
+	function gun.point(at)
+		if typeof(at) == "Vector3" and at == at then gun.aim = CocoRules.clampAim(base, at) end
+		st.model:SetAttribute("CannonAim", gun.aim)
+	end
+	gun.aim = CocoRules.clampAim(base, base + st.root.CFrame.LookVector * 30)
+	gun.point(aim)
+	function gun.stop()
+		if st.channels.cannon ~= gun then return end
+		st.channels.cannon = nil
+		st.model:SetAttribute("CannonForm", nil)
+	end
+	st.model:SetAttribute("CannonAmmo", gun.ammo)
+	st.model:SetAttribute("CannonForm", "up")
+	RS.Abilities.CoconutFX:FireAllClients("cannon", st.model, base)
+	task.delay(CocoRules.TIME, gun.stop)
+end
+
+HANDLERS.CannonAim = function(_, st, pos)
+	if st.channels.cannon then st.channels.cannon.point(pos) end
+end
+
+HANDLERS.CannonFire = function(caster, st, what, at)
+	local gun = st.channels.cannon
+	if not gun then return end
+	if what == "me" then gun.stop() return end -- the clone stays where it is
+	if gun.ammo <= 0 or os.clock() - gun.shotAt < CocoRules.GAP - 0.08 then return end
+	gun.shotAt = os.clock()
+	gun.ammo -= 1
+	st.model:SetAttribute("CannonAmmo", gun.ammo)
+	gun.point(at)
+	local to = CocoRules.ground(gun.aim) or gun.aim
+	local _, _, _, from = CocoRules.barrel(gun.base, to)
+	if _G.CocoAPI and _G.CocoAPI.shell then _G.CocoAPI.shell(caster, caster.Character, st.model, from, to, true) end
+end
+
+HANDLERS.CannonStop = function(_, st)
+	if st.channels.cannon then st.channels.cannon.stop() end
+end
+
+-- 13. Venus Flytrap (Dig / Emerge / Spit)
+-- The clone does not walk: it digs in, bursts out where it stands and bites whoever is close (drawn by TrapMoves like the hero's).
+local TRAP_LOOK = { shadow = true, still = true }
+HANDLERS.FlytrapDig = function(_, st)
+	TrapFX:FireAllClients("dig", st.model, TRAP_LOOK)
+end
+
+HANDLERS.FlytrapEmerge = function(caster, st)
+	local model = st.model
+	TrapFX:FireAllClients("burst", model, nil, nil, TRAP_LOOK)
+	st.trapUntil = tick() + 5.8
+	task.delay(0.24, function()
+		if model.Parent then applyAoEDamage(caster.Character, st.root.Position, 10, 25) end
+	end)
+	task.delay(5.8, function()
+		if model.Parent then TrapFX:FireAllClients("end", model) end
+	end)
+end
+
+local function cloneBite(caster, st, dir, damage)
+	if tick() > (st.trapUntil or 0) - 0.3 then return end
+	local cloneRoot = st.root
+	local best, near = nil, 13
+	for _, entry in ipairs(Mimic.getEnemyModels(caster.Character)) do
+		local d = (entry.root.Position - cloneRoot.Position).Magnitude
+		if d < near then best, near = entry, d end
+	end
+	dir = best and best.root.Position - cloneRoot.Position or typeof(dir) == "Vector3" and dir or cloneRoot.CFrame.LookVector
+	TrapFX:FireAllClients("bite", st.model, dir)
+	task.delay(0.18, function()
+		if best and best.model.Parent and best.hum.Health > 0 and st.model.Parent then
+			best.hum:TakeDamage(damage)
+			TrapFX:FireAllClients("bit", st.model, { best.model })
+		end
+	end)
+end
+HANDLERS.FlytrapBite = function(caster, st, dir) cloneBite(caster, st, dir, 18) end
+HANDLERS.FlytrapSpit = function(caster, st, dir) cloneBite(caster, st, dir, 20) end
+
+-- 14. Thorn Slash (Rose Bush Stage 2)
+HANDLERS.ThornSlash = function(caster, st, aimDir, actionType)
+	local char = caster.Character
+	local cloneRoot = st.root
+	if typeof(aimDir) == "Vector3" and aimDir.Magnitude > 0.05 then
+		Mimic.faceCloneToward(cloneRoot, aimDir, true)
+	end
+	local flatLook = Vector3.new(cloneRoot.CFrame.LookVector.X, 0, cloneRoot.CFrame.LookVector.Z).Unit
+
+	if actionType == "PostDash" then
+		-- Second 360 rose whirlwind pulse on landing!
+		Mimic.animateClone(st.model, "spin360")
+		applyAoEDamage(char, cloneRoot.Position, 12, 22, function(_, tRoot)
+			local push = Vector3.new(tRoot.Position.X - cloneRoot.Position.X, 0, tRoot.Position.Z - cloneRoot.Position.Z)
+			push = (push.Magnitude > 0.1) and push.Unit or flatLook
+			tRoot.AssemblyLinearVelocity = push * 22 + Vector3.new(0, 24, 0)
+		end)
+		local ring = Instance.new("Part")
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.4, 5, 5)
+		ring.CFrame = CFrame.new(cloneRoot.Position) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Color = SHADOW_BRIGHT
+		ring.Material = Enum.Material.Neon
+		ring.Transparency = 0.2
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.Parent = workspace
+		TweenService:Create(ring, TweenInfo.new(0.28), { Size = Vector3.new(0.15, 25, 25), Transparency = 1 }):Play()
+		Debris:AddItem(ring, 0.35)
+		return
+	end
+
+	local now = tick()
+	if (st.thornStep or 1) > 1 and now > (st.thornExpires or 0) then
+		st.thornStep = 1
+	end
+	local step = st.thornStep or 1
+
+	if step == 1 or step == 2 then
+		st.thornStep = step + 1
+		st.thornExpires = now + 5.0
+		Mimic.animateClone(st.model, "slash")
+		local dmg = (step == 1) and 18 or 20
+		for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+			local off = entry.root.Position - cloneRoot.Position
+			local flat = Vector3.new(off.X, 0, off.Z)
+			if flat.Magnitude <= 11 and math.abs(off.Y) <= 9 then
+				if flat.Magnitude <= 3.2 or flat.Unit:Dot(flatLook) >= 0.5 then
+					entry.hum:TakeDamage(dmg)
+				end
+			end
+		end
+		-- Crimson crescent slash visual
+		local slash = Instance.new("Part")
+		slash.Size = Vector3.new(10, 0.35, 3.2)
+		slash.Color = SHADOW_CRIMSON
+		slash.Material = Enum.Material.Neon
+		slash.Transparency = 0.2
+		slash.Anchored = true
+		slash.CanCollide = false
+		slash.CanQuery = false
+		slash.CFrame = cloneRoot.CFrame * CFrame.new(0, 0.2, -5.5) * CFrame.Angles(0, math.rad(step == 2 and -25 or 25), 0)
+		slash.Parent = workspace
+		TweenService:Create(slash, TweenInfo.new(0.22), { Size = Vector3.new(12, 0.1, 4.2), Transparency = 1 }):Play()
+		Debris:AddItem(slash, 0.26)
+	else
+		st.thornStep = 1
+		st.thornExpires = 0
+		Mimic.animateClone(st.model, "spin360")
+		applyAoEDamage(char, cloneRoot.Position, 12, 18)
+		local ring = Instance.new("Part")
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.4, 5, 5)
+		ring.CFrame = CFrame.new(cloneRoot.Position) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Color = SHADOW_CRIMSON
+		ring.Material = Enum.Material.Neon
+		ring.Transparency = 0.2
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CanQuery = false
+		ring.Parent = workspace
+		TweenService:Create(ring, TweenInfo.new(0.28), { Size = Vector3.new(0.15, 24, 24), Transparency = 1 }):Play()
+		Debris:AddItem(ring, 0.35)
+	end
+end
+
+-- 15. Rose Thorn (Stage 1)
+HANDLERS.RoseThorn = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "slash")
+	local flatLook = Vector3.new(cloneRoot.CFrame.LookVector.X, 0, cloneRoot.CFrame.LookVector.Z).Unit
+
+	local best, bestDist = nil, 9
+	for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+		local off = entry.root.Position - cloneRoot.Position
+		local flat = Vector3.new(off.X, 0, off.Z)
+		local d = flat.Magnitude
+		if d <= 8 and d < bestDist and math.abs(off.Y) < 8 then
+			if d < 1.5 or flat.Unit:Dot(flatLook) >= 0.55 then
+				best, bestDist = entry, d
+			end
+		end
+	end
+	if best then
+		local vLook = Vector3.new(best.root.CFrame.LookVector.X, 0, best.root.CFrame.LookVector.Z)
+		local toV = Vector3.new(best.root.Position.X - cloneRoot.Position.X, 0, best.root.Position.Z - cloneRoot.Position.Z)
+		local isBack = vLook.Magnitude > 0.01 and toV.Magnitude > 0.01 and vLook.Unit:Dot(toV.Unit) >= 0.55
+		best.hum:TakeDamage(isBack and 50 or 15)
+	end
+end
+
+-- 16. Spore Guillotine: the clone plants and chops its own mushrooms (SporeGuillotineHandler)
+HANDLERS.SporeGuillotine = function(caster, st)
+	if not (_G.MushAPI and _G.MushAPI.guillotine) then return end
+	Mimic.animateClone(st.model, "slash")
+	_G.MushAPI.guillotine(caster, st.model, st.root, true)
+end
+
+-- 17. Coconut Slam (the clone has no basic hits, so its coconut goes off once and throws everybody in front of it up)
+HANDLERS.CoconutSlam = function(caster, st)
+	RS.Abilities.CoconutFX:FireAllClients("clone", st.model)
+	task.delay(0.34, function() -- when the coconut breaks
+		if not Mimic.isAliveClone(st) then return end
+		local cloneRoot = st.root
+		Mimic.animateClone(st.model, "slam")
+		local look = cloneRoot.CFrame.LookVector
+		local hit, models = {}, {}
+		for _, entry in ipairs(Mimic.getEnemyModels(caster.Character)) do
+			local toE = entry.root.Position - cloneRoot.Position
+			if toE.Magnitude <= 12 and toE.Unit:Dot(look) >= 0.1 then
+				entry.hum:TakeDamage(30)
+				table.insert(hit, entry)
+				table.insert(models, entry.model)
+			end
+		end
+		if #hit == 0 then return end
+		RS.Abilities.CoconutFX:FireAllClients("hits", st.model, models, 1, true)
+		for _, entry in ipairs(hit) do
+			if _G.CombatCoreAPI and _G.CombatCoreAPI.launch then _G.CombatCoreAPI.launch(entry, look, 7, cloneRoot.Position.Y, 4) end
+		end
+	end)
+end
+
+-- 18. Kiwi Disengage (pushes and looks like the hero's: KiwiHandler)
+HANDLERS.KiwiDisengage = function(caster, st)
+	Mimic.animateClone(st.model, "buff")
+	if _G.KiwiAPI and _G.KiwiAPI.push then _G.KiwiAPI.push(st.model, st.root, caster.Character, caster, true) end
+end
+
+-- 19. Vine Cage
+HANDLERS.VineCage = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "slam")
+	local flatLook = Vector3.new(cloneRoot.CFrame.LookVector.X, 0, cloneRoot.CFrame.LookVector.Z).Unit
+	local cPos = cloneRoot.Position + flatLook * 14
+	local gy = Mimic.groundY(cPos, { char, st.model })
+	local center = Vector3.new(cPos.X, gy, cPos.Z)
+
+	local folder = Instance.new("Folder")
+	folder.Name = "VineCage_Clone_" .. caster.Name
+	folder.Parent = workspace
+	VineFX:FireAllClients("cage", nil, { center = center, from = cloneRoot.Position, start = workspace:GetServerTimeNow(), shadow = true, quick = true })
+
+	for i = 1, 18 do
+		local a = (i / 18) * math.pi * 2
+		local bx = center.X + math.cos(a) * 11
+		local bz = center.Z + math.sin(a) * 11
+		local by = Mimic.groundY(Vector3.new(bx, gy, bz), { char, st.model, folder })
+		local bar = Instance.new("Part")
+		bar.Shape = Enum.PartType.Cylinder
+		bar.Material = Enum.Material.Grass
+		bar.Color = Color3.fromRGB(45, 140, 45)
+		bar.Transparency = 1 -- the vines you see are drawn by VineMoves
+		bar.CastShadow = false
+		bar.Anchored = true
+		bar.CanCollide = true
+		bar.CanQuery = false
+		bar.Size = Vector3.new(16, 1.4, 1.4)
+		bar.CFrame = CFrame.new(bx, by + 8, bz) * CFrame.Angles(0, 0, math.rad(90))
+		bar.Parent = folder
+	end
+
+	local alive = true
+	local trapped, lastDmg = {}, {}
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		if not alive then conn:Disconnect() return end
+		for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+			local d = (Vector3.new(entry.root.Position.X, 0, entry.root.Position.Z) - Vector3.new(center.X, 0, center.Z)).Magnitude
+			if not trapped[entry.model] and d < 8.5 and entry.root.Position.Y < center.Y + 16 then
+				trapped[entry.model] = true
+				entry.model:SetAttribute("VineCaged", true)
+			end
+			if trapped[entry.model] and (d > 9 or entry.root.Position.Y > center.Y + 13) then
+				if not lastDmg[entry.model] or tick() - lastDmg[entry.model] > 0.6 then
+					lastDmg[entry.model] = tick()
+					entry.hum:TakeDamage(10)
+				end
+				if Players:GetPlayerFromCharacter(entry.model) == nil and not entry.root.Anchored then
+					entry.hum:MoveTo(Vector3.new(center.X, entry.root.Position.Y, center.Z))
+				end
+			end
+		end
+	end)
+	task.delay(8, function()
+		alive = false
+		for m in pairs(trapped) do
+			if m and m.Parent then m:SetAttribute("VineCaged", nil) end
+		end
+		folder:Destroy()
+	end)
+end
+
+-- 20. Wild Thicket
+HANDLERS.VineThicket = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "slam")
+	local center = cloneRoot.Position
+	local baseY = Mimic.groundY(center, { char, st.model })
+
+	VineFX:FireAllClients("thicket", nil, { center = Vector3.new(center.X, baseY, center.Z), start = workspace:GetServerTimeNow(), shadow = true })
+
+	local affected = {}
+	local startT = tick()
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		if tick() - startT > 7 then
+			conn:Disconnect()
+			for m, d in pairs(affected) do
+				if d.hum.Parent and not (m.Parent and m:GetAttribute("VineRooted")) then
+					d.hum.WalkSpeed = d.origWS
+				end
+			end
+			return
+		end
+		for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+			local d = (Vector3.new(entry.root.Position.X, 0, entry.root.Position.Z) - Vector3.new(center.X, 0, center.Z)).Magnitude
+			if d <= 16 and not affected[entry.model] then
+				local baseWS = entry.model:GetAttribute("BaseWalkSpeed") or entry.hum.WalkSpeed
+				affected[entry.model] = { hum = entry.hum, origWS = baseWS }
+				if not entry.model:GetAttribute("VineRooted") then
+					entry.hum.WalkSpeed = baseWS / 2
+				end
+			end
+		end
+	end)
+end
+
+-- 21. Mushroom Cloud (MushroomHandler)
+HANDLERS.MushroomCloud = function(caster, st)
+	if not (_G.MushAPI and _G.MushAPI.cloud) then return end
+	Mimic.animateClone(st.model, "buff")
+	_G.MushAPI.cloud(caster, st.model, st.root, 8, true)
+end
+
+-- 22. Walnut Wall
+HANDLERS.WalnutWall = function(owner, st)
+	Mimic.animateClone(st.model, "slam")
+	if _G.NutAPI and _G.NutAPI.shadowWall then _G.NutAPI.shadowWall(st, owner) end
+end
+
+-- 23. Sunflower Orbs
+HANDLERS.SunflowerSpin = function(caster, st)
+	if not (_G.SunAPI and _G.SunAPI.spin) then return end
+	_G.SunAPI.spin({ owner = caster, char = caster.Character, body = st.model, root = st.root, shadow = true })
+end
+
+-- 24. Flytrap Summon
+HANDLERS.FlytrapSummon = function(caster, st)
+	if not (_G.TrapAPI and _G.TrapAPI.plant) then return end
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "slam")
+	local spot = cloneRoot.Position + cloneRoot.CFrame.LookVector * 5
+	local gy = Mimic.groundY(spot, { caster.Character, st.model })
+	_G.TrapAPI.plant({ owner = caster, char = caster.Character, from = cloneRoot.Position, at = Vector3.new(spot.X, gy, spot.Z), shadow = true, range = 14, damage = 15, heal = 10, span = 10 })
+end
+
+-- 25. Ketchup Slick (KetchupHandler)
+HANDLERS.KetchupSlick = function(caster, st)
+	if not (_G.TomatoAPI and _G.TomatoAPI.slick) then return end
+	Mimic.animateClone(st.model, "throw")
+	_G.TomatoAPI.slick(caster, st.model, st.root, true)
+end
+
+-- 26. Onion Breath
+HANDLERS.OnionBreath = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "buff")
+	local OnionStink = Abilities:FindFirstChild("OnionStink")
+	OnionFX:FireAllClients("breath", st.model, 6, true)
+	task.spawn(function()
+		local startT = tick()
+		while tick() - startT < 6 and Mimic.isAliveClone(st) do
+			local pos = cloneRoot.Position
+			local choking = {}
+			OnionFX:FireAllClients("cloud", pos, 7, 1.6, true, st.model)
+			applyAoEDamage(char, pos, 7, 5, function(m)
+				choking[#choking + 1] = m
+				local p = Players:GetPlayerFromCharacter(m)
+				if p and OnionStink then OnionStink:FireClient(p, 1.5) end
+			end)
+			if #choking > 0 then OnionFX:FireAllClients("choke", choking) end
+			task.wait(0.8)
+		end
+	end)
+end
+
+-- 27. Onion Meditation
+local onionId = 0
+HANDLERS.OnionMeditation = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "buff")
+	local center = cloneRoot.Position
+
+	OnionFX:FireAllClients("storm", st.model, center, 5, 16, 26, true, true)
+
+	task.spawn(function()
+		local startT = tick()
+		while tick() - startT < 5 and Mimic.isAliveClone(st) do
+			local a = math.random() * math.pi * 2
+			local r = math.sqrt(math.random()) * 16
+			local dropPos = Vector3.new(center.X + math.cos(a) * r, center.Y + 25, center.Z + math.sin(a) * r)
+			local gy = Mimic.groundY(dropPos, { char, st.model })
+
+			local goal = Vector3.new(dropPos.X, gy + 1.5, dropPos.Z)
+			onionId -= 1 -- below zero, so it never meets a number of OnionMeditationHandler
+			local id = onionId
+			OnionFX:FireAllClients("drop", id, dropPos, (dropPos.Y - goal.Y) / 0.45, true)
+			task.delay(0.45, function()
+				local struck = applyAoEDamage(char, goal, 5.5, 26) > 0
+				OnionFX:FireAllClients("splat", id, goal - Vector3.new(0, 1.5, 0), struck, nil, true)
+			end)
+			task.wait(0.38)
+		end
+		OnionFX:FireAllClients("stormEnd", st.model)
+	end)
+end
+
+-- 28. Watermelon Slam
+HANDLERS.WatermelonStart = function(_, st)
+	Mimic.animateClone(st.model, "slam")
+end
+
+HANDLERS.WatermelonHit = function(caster, st, dropHeight)
+	if not (_G.MelonAPI and _G.MelonAPI.slam) then return end
+	Mimic.animateClone(st.model, "slam")
+	local tier = math.min(MelonRules.tier(math.clamp(tonumber(dropHeight) or 30, 0, 2000)), 3)
+	local pos = st.root.Position - Vector3.new(0, 2.5, 0)
+	MelonFX:FireAllClients("slam", st.model, pos, tier, true)
+	_G.MelonAPI.slam(caster, caster.Character, pos, tier, true)
+end
+
+-- 29. Vine Grapple (Clone fires a shadow vine lash at target or nearest enemy)
+HANDLERS.FireGrapple = function(caster, st, target)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "throw")
+
+	local victimRoot, victimHum
+	if typeof(target) == "Instance" then
+		local vc = target:IsA("Player") and target.Character or (target:IsA("Model") and target or nil)
+		if vc and vc ~= char and vc.Name ~= "Gardener" and not vc:GetAttribute("IsShadowClone") then
+			local tr = vc:FindFirstChild("HumanoidRootPart")
+			local th = vc:FindFirstChildOfClass("Humanoid")
+			if tr and th and th.Health > 0 then
+				victimRoot, victimHum = tr, th
+			end
+		end
+	end
+	if not victimRoot then
+		local bestDist = 65
+		for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+			local d = (entry.root.Position - cloneRoot.Position).Magnitude
+			if d < bestDist then
+				bestDist, victimRoot, victimHum = d, entry.root, entry.hum
+			end
+		end
+	end
+	if victimRoot and victimHum and victimHum.Health > 0 then
+		Mimic.faceCloneToward(cloneRoot, victimRoot.Position, false)
+		victimHum:TakeDamage(14)
+
+		VineFX:FireAllClients("grapple", st.model, victimRoot.Parent, nil, nil, { shadow = true, still = true, quick = 0.4 })
+	end
+end
+
+-- 30. Spring Onion Bounce
+HANDLERS.SpringOnionBounce = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "slam")
+	applyAoEDamage(char, cloneRoot.Position, 10, 12, function(_, tr)
+		tr.AssemblyLinearVelocity = Vector3.new(0, 45, 0)
+	end)
+	OnionFX:FireAllClients("bounce", st.model, { shadow = true, still = true })
+end
+
+-- 31. Banana Surf: the clone lets a banana loose
+local looseId = 0
+HANDLERS.BananaSpawn = function(caster, st)
+	local char = caster.Character
+	local cloneRoot = st.root
+	Mimic.animateClone(st.model, "throw")
+	local dir = Vector3.new(cloneRoot.CFrame.LookVector.X, 0, cloneRoot.CFrame.LookVector.Z).Unit
+	local pos = cloneRoot.Position + dir * 2
+	looseId -= 1 -- below zero, so it never meets a number of BananaHandler
+	local id = looseId
+	BananaFX:FireAllClients("kick", id, nil, pos - Vector3.new(0, 1.6, 0), dir, 65, true)
+
+	local hitSet = {}
+	local elapsed = 0
+	task.spawn(function()
+		while elapsed < 0.8 do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed += dt
+			pos += dir * 65 * dt
+			for _, entry in ipairs(Mimic.getEnemyModels(char)) do
+				if not hitSet[entry.model] and (entry.root.Position - pos).Magnitude <= 4.5 then
+					hitSet[entry.model] = true
+					entry.hum:TakeDamage(20)
+					entry.root.AssemblyLinearVelocity = dir * 35 + Vector3.new(0, 24, 0)
+					BananaFX:FireAllClients("ram", entry.model, dir, nil, true)
+				end
+			end
+		end
+		BananaFX:FireAllClients("burst", id, pos - Vector3.new(0, 1.6, 0), 0.2, true)
+	end)
+end
+
+-- 32. Melon Rodeo: the clone kicks a shadowy melon the way its owner looks (RollingMelonHandler)
+HANDLERS.RollingMelonStart = function(caster, st)
+	local root = caster.Character and caster.Character:FindFirstChild("HumanoidRootPart")
+	if not root or not (_G.MelonAPI and _G.MelonAPI.kick) then return end
+	local dir = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	dir = dir.Magnitude > 0.05 and dir.Unit or Vector3.new(0, 0, -1)
+	Mimic.faceCloneToward(st.root, dir, true)
+	Mimic.animateClone(st.model, "slam")
+	_G.MelonAPI.kick(caster, st.model, st.root, dir)
+end
+
+-- 33. Kiwi Orbit: they guard the clone as well, and hurt half as much (KiwiOrbitHandler)
+HANDLERS.SummonKiwiOrbit = function(caster, st)
+	Mimic.animateClone(st.model, "buff")
+	local hum = caster.Character and caster.Character:FindFirstChildOfClass("Humanoid")
+	if hum and _G.KiwiAPI and _G.KiwiAPI.orbit then
+		_G.KiwiAPI.orbit({ body = st.model, root = st.root, hum = hum, char = caster.Character, owner = caster, shadow = true, damage = 6 })
+	end
+end
+
+-- 34. Coconut Shield (nobody can hit the clone, so its coconut only stands there for a moment)
+HANDLERS.CoconutShield = function(_, st)
+	local fx = RS.Abilities.CoconutFX
+	fx:FireAllClients("shield", st.model, 3)
+	task.delay(3, function() if st.model.Parent then fx:FireAllClients("shieldOver", st.model) end end)
+end
+
+-- 35. Walnut Helmet
+HANDLERS.WalnutHelmet = function(_, st) -- only the helmet: the clone stays small
+	Mimic.animateClone(st.model, "buff")
+	RS.Abilities.NutFX:FireAllClients("giant", st.model, 7, true)
+end
+
+-- 36. Ruby Rip (Pomegranate Tree Stage 3)
+HANDLERS.RubyRip = function(caster, st, action, aimPoint)
+	if action == "Volley" then
+		if typeof(aimPoint) == "Vector3" then
+			Mimic.faceCloneToward(st.root, aimPoint, false)
+		end
+		Mimic.animateClone(st.model, "throw")
+		if _G.RubyRipAPI and _G.RubyRipAPI.fireCloneVolley then
+			_G.RubyRipAPI.fireCloneVolley(caster, st, aimPoint)
+		end
+	elseif action == "Recall" then
+		Mimic.animateClone(st.model, "channel")
+	end
+end
+
+-- 37. Crimson Waltz (Rose Bush Stage 3)
+HANDLERS.PetalWaltz = function(caster, st, action, aimPoint)
+	if action == "Throw" then
+		if typeof(aimPoint) == "Vector3" then
+			Mimic.faceCloneToward(st.root, aimPoint, false)
+		end
+		Mimic.animateClone(st.model, "throw")
+		if _G.PetalWaltzAPI and _G.PetalWaltzAPI.fireCloneRose then
+			_G.PetalWaltzAPI.fireCloneRose(caster, st, aimPoint)
+		end
+	elseif action == "Blink" then
+		Mimic.animateClone(st.model, "spin360")
+		if _G.PetalWaltzAPI and _G.PetalWaltzAPI.fireCloneCyclone then
+			_G.PetalWaltzAPI.fireCloneCyclone(caster, st)
+		end
+	end
+end
+
+-- 38. Shellbreaker (Walnut Stage 3)
+HANDLERS.WalnutRam = function(caster, st, action, rushDir, chargeAlpha)
+	if action == "BraceStart" then
+		Mimic.animateClone(st.model, "buff")
+	elseif action == "Rush" then
+		if typeof(rushDir) == "Vector3" and rushDir.Magnitude > 0.01 then
+			Mimic.faceCloneToward(st.root, rushDir, true)
+		end
+		Mimic.animateClone(st.model, "slam")
+		if _G.WalnutRamAPI and _G.WalnutRamAPI.fireCloneRam then
+			_G.WalnutRamAPI.fireCloneRam(caster, st, rushDir, chargeAlpha)
+		end
+	end
+end
+
+function Mimic.dispatch(remoteName, caster, st, ...)
+	if not Mimic.isAliveClone(st) then return end
+	local fn = HANDLERS[remoteName]
+	if fn then
+		fn(caster, st, ...)
+	end
+end
+
+return Mimic

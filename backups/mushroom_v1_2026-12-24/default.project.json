@@ -1,0 +1,286 @@
+{
+  "name": "PlantBattles",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": {
+      "$path": "src/server"
+    },
+    "ReplicatedStorage": {
+      "$path": "src/shared",
+      "Abilities": {
+        "$className": "Folder",
+        "AcidSpit": {
+          "$className": "RemoteEvent"
+        },
+        "BananaSpawn": {
+          "$className": "RemoteEvent"
+        },
+        "BananaFX": {
+          "$className": "RemoteEvent"
+        },
+        "BananaKick": {
+          "$className": "RemoteEvent"
+        },
+        "BoomerangReturn": {
+          "$className": "RemoteEvent"
+        },
+        "BoomerangThrow": {
+          "$className": "RemoteEvent"
+        },
+        "CannonAim": {
+          "$className": "RemoteEvent"
+        },
+        "CannonFire": {
+          "$className": "RemoteEvent"
+        },
+        "CannonStart": {
+          "$className": "RemoteEvent"
+        },
+        "CannonStop": {
+          "$className": "RemoteEvent"
+        },
+        "CherryBarrage": {
+          "$className": "RemoteEvent"
+        },
+        "CoconutShield": {
+          "$className": "RemoteEvent"
+        },
+        "CoconutSlam": {
+          "$className": "RemoteEvent"
+        },
+        "CoconutFX": {
+          "$className": "RemoteEvent"
+        },
+        "CombatAction": {
+          "$className": "RemoteEvent"
+        },
+        "CombatEvent": {
+          "$className": "RemoteEvent"
+        },
+        "FireGrapple": {
+          "$className": "RemoteEvent"
+        },
+        "FlytrapBite": {
+          "$className": "RemoteEvent"
+        },
+        "FlytrapDig": {
+          "$className": "RemoteEvent"
+        },
+        "FlytrapEmerge": {
+          "$className": "RemoteEvent"
+        },
+        "FlytrapSpit": {
+          "$className": "RemoteEvent"
+        },
+        "FlytrapSummon": {
+          "$className": "RemoteEvent"
+        },
+        "GrappleDecision": {
+          "$className": "RemoteEvent"
+        },
+        "GrappleHit": {
+          "$className": "RemoteEvent"
+        },
+        "KetchupSlick": {
+          "$className": "RemoteEvent"
+        },
+        "KiwiDisengage": {
+          "$className": "RemoteEvent"
+        },
+        "KiwiFX": {
+          "$className": "RemoteEvent"
+        },
+        "KiwiToss": {
+          "$className": "RemoteEvent"
+        },
+        "MelonFX": {
+          "$className": "RemoteEvent"
+        },
+        "MushroomCloud": {
+          "$className": "RemoteEvent"
+        },
+        "OnionBreath": {
+          "$className": "RemoteEvent"
+        },
+        "OnionFX": {
+          "$className": "RemoteEvent"
+        },
+        "OnionMeditation": {
+          "$className": "RemoteEvent"
+        },
+        "OnionStink": {
+          "$className": "RemoteEvent"
+        },
+        "PeelSlip": {
+          "$className": "RemoteEvent"
+        },
+        "PeelThrow": {
+          "$className": "RemoteEvent"
+        },
+        "PlacePuffMine": {
+          "$className": "RemoteEvent"
+        },
+        "PuffMineDistort": {
+          "$className": "RemoteEvent"
+        },
+        "PomegranateClone": {
+          "$className": "RemoteEvent"
+        },
+        "PomFX": {
+          "$className": "RemoteEvent"
+        },
+        "PomegranateThrow": {
+          "$className": "RemoteEvent"
+        },
+        "RubyRip": {
+          "$className": "RemoteEvent"
+        },
+        "PetalWaltz": {
+          "$className": "RemoteEvent"
+        },
+        "PullDummy": {
+          "$className": "RemoteEvent"
+        },
+        "RollingMelonStart": {
+          "$className": "RemoteEvent"
+        },
+        "RollingMelonStop": {
+          "$className": "RemoteEvent"
+        },
+        "RoseThorn": {
+          "$className": "RemoteEvent"
+        },
+        "ThornSlash": {
+          "$className": "RemoteEvent"
+        },
+        "SporeGuillotine": {
+          "$className": "RemoteEvent"
+        },
+        "SpringOnionBounce": {
+          "$className": "RemoteEvent"
+        },
+        "SummonKiwiOrbit": {
+          "$className": "RemoteEvent"
+        },
+        "SunFX": {
+          "$className": "RemoteEvent"
+        },
+        "SunflareSeen": {
+          "$className": "RemoteEvent"
+        },
+        "SunflareShine": {
+          "$className": "RemoteEvent"
+        },
+        "SunflowerAim": {
+          "$className": "RemoteEvent"
+        },
+        "SunflowerSpin": {
+          "$className": "RemoteEvent"
+        },
+        "SunflowerStart": {
+          "$className": "RemoteEvent"
+        },
+        "SunflowerStop": {
+          "$className": "RemoteEvent"
+        },
+        "TomatoFX": {
+          "$className": "RemoteEvent"
+        },
+        "TomatoSplat": {
+          "$className": "RemoteEvent"
+        },
+        "TomatoThrow": {
+          "$className": "RemoteEvent"
+        },
+        "TrapFX": {
+          "$className": "RemoteEvent"
+        },
+        "VineCage": {
+          "$className": "RemoteEvent"
+        },
+        "VineFX": {
+          "$className": "RemoteEvent"
+        },
+        "VineThicket": {
+          "$className": "RemoteEvent"
+        },
+        "WalnutHelmet": {
+          "$className": "RemoteEvent"
+        },
+        "WalnutRam": {
+          "$className": "RemoteEvent"
+        },
+        "WalnutWall": {
+          "$className": "RemoteEvent"
+        },
+        "WatermelonHit": {
+          "$className": "RemoteEvent"
+        },
+        "WatermelonMachinegunAim": {
+          "$className": "RemoteEvent"
+        },
+        "WatermelonMachinegunStart": {
+          "$className": "RemoteEvent"
+        },
+        "WatermelonMachinegunStop": {
+          "$className": "RemoteEvent"
+        },
+        "WatermelonStart": {
+          "$className": "RemoteEvent"
+        }
+      },
+      "PackRemotes": {
+        "$className": "Folder",
+        "BuyPack": {
+          "$className": "RemoteEvent"
+        },
+        "ClaimReward": {
+          "$className": "RemoteEvent"
+        },
+        "OpenPack": {
+          "$className": "RemoteFunction"
+        },
+        "ShowSpinner": {
+          "$className": "RemoteEvent"
+        }
+      },
+      "GardenRemotes": {
+        "$className": "Folder",
+        "ClaimGarden": {
+          "$className": "RemoteEvent"
+        },
+        "GardenSync": {
+          "$className": "RemoteEvent"
+        },
+        "PlantSeed": {
+          "$className": "RemoteEvent"
+        },
+        "RequestGarden": {
+          "$className": "RemoteEvent"
+        },
+        "ToggleDevMode": {
+          "$className": "RemoteEvent"
+        },
+        "WaterPlant": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$path": "src/client/StarterPlayerScripts"
+      },
+      "StarterCharacterScripts": {
+        "$path": "src/client/StarterCharacterScripts"
+      }
+    },
+    "StarterGui": {
+      "NatureHUD": {
+        "WindowManager": {
+          "$path": "src/gui/NatureHUD/WindowManager.client.luau"
+        },
+        "$className": "ScreenGui"
+      }
+    }
+  }
+}

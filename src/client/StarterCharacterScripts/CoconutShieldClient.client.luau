@@ -1,41 +1,27 @@
--- CoconutShieldClient: wrap yourself in a one-hit-blocking coconut shell.
-
+-- CoconutShieldClient: the key for Coconut Shield. The coconut closes at once on your own screen; the rules are in CoconutShieldHandler, the look in CocoCannon.
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Cannon = require(RS:WaitForChild("CocoCannon"))
+local Rules = require(RS:WaitForChild("CocoRules"))
+local CoconutShield = RS:WaitForChild("Abilities"):WaitForChild("CoconutShield")
 
-local Abilities = RS:WaitForChild("Abilities")
-local CoconutShield = Abilities:WaitForChild("CoconutShield")
-
-local COOLDOWN = 10
-local lastUsed = -COOLDOWN
-
-local SLOT_KEYCODES = {
-	[1] = Enum.KeyCode.Q,
-	[2] = Enum.KeyCode.E,
-	[3] = Enum.KeyCode.R,
-	[4] = Enum.KeyCode.F
-}
-local function getMyKey()
-	if _G.EquippedAbilities then
-		for s, id in pairs(_G.EquippedAbilities) do
-			if id == "coconut_shield" then return SLOT_KEYCODES[s], s end
-		end
-	end
-	return nil, nil
+local character = script.Parent
+local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
+local lastUsed = -Rules.SHIELD_COOLDOWN
+local function myKey()
+	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "coconut_shield" then return KEYS[s] end end
+	return nil
 end
-
 RunService.Heartbeat:Connect(function()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns["coconut_shield"] = { lastUsed = lastUsed, cd = COOLDOWN }
+	_G.AbilityCooldowns.coconut_shield = { lastUsed = lastUsed, cd = Rules.SHIELD_COOLDOWN }
 end)
-
 UIS.InputBegan:Connect(function(input, processed)
-	if processed then return end
-	local myKey = getMyKey()
-	if not myKey or input.KeyCode ~= myKey then return end
-	if tick() - lastUsed < COOLDOWN then return end
-
+	if processed or input.KeyCode ~= myKey() or tick() - lastUsed < Rules.SHIELD_COOLDOWN then return end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 or character:GetAttribute("FlytrapForm") or character:GetAttribute("SunForm") or character:GetAttribute("CannonForm") then return end
 	lastUsed = tick()
 	CoconutShield:FireServer()
+	Cannon.shield(character, Rules.SHIELD_TIME)
 end)

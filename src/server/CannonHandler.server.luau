@@ -1,292 +1,175 @@
--- CannonHandler: become a coconut mortar cannon. You're rooted in place with
--- a beefy 500 HP pool, you steer a big target reticle around the map, and you
--- fire up to 3 quick mortar coconuts that arc steeply onto the reticle with a
--- big-radius 40 dmg blast. Exits after 3 shots (or timeout / early stop).
-
+-- CannonHandler: Coconut Cannon. You stand behind a palm-wood cannon (rooted, 500 health), aim far away and fire three coconuts.
+-- Hitting somebody with the inner ring (a bullseye) hurts more, throws them up and wins one more coconut. With the ability key you are the last cannonball yourself.
+-- The rules are here; the screens draw it (CocoCannon) from the CoconutFX messages and the attributes CannonForm ("up", "fly"), CannonAim and CannonAmmo.
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
-local TweenService = game:GetService("TweenService")
-
+local Players = game:GetService("Players")
+local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
+local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Rules = require(RS:WaitForChild("CocoRules"))
 local Abilities = RS:WaitForChild("Abilities")
-local CannonStart = Abilities:WaitForChild("CannonStart")
-local CannonAim = Abilities:WaitForChild("CannonAim")
-local CannonFire = Abilities:WaitForChild("CannonFire")
-local CannonStop = Abilities:WaitForChild("CannonStop")
+local CoconutFX = Abilities:WaitForChild("CoconutFX")
+local UP, FLAT = Vector3.new(0, 1, 0), Vector3.new(1, 0, 1)
 
--- Config
-local COOLDOWN = 18           -- starts when cannon mode ends
-local MODE_TIME = 20          -- max time in cannon mode
-local SHOTS = 3
-local SHOT_GAP = 0.4          -- min time between shots (quick release)
-local CANNON_HEALTH = 500
-local AOE_RADIUS = 12         -- blast radius
-local DAMAGE = 40
-local MAX_RANGE = 120         -- how far the reticle can travel
-local SHELL_TIME = 0.9        -- mortar flight time: lands quick
-local SHELL_GRAVITY = 140     -- steep up-and-down arc
+local sessions, readyAt, lastId = {}, {}, 0
+local function point(v) return typeof(v) == "Vector3" and v == v and v.Magnitude < 1e5 end
+local function tell(...) CoconutFX:FireAllClients(...) end
 
-local BROWN = Color3.fromRGB(110, 75, 45)
-local DARK = Color3.fromRGB(60, 45, 30)
-
-local sessions = {} -- [player] = session
-
-local function groundPoint(pos)
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.FilterDescendantsInstances = {}
-	local res = workspace:Raycast(pos + Vector3.new(0, 30, 0), Vector3.new(0, -120, 0), rp)
-	return res and res.Position or pos
-end
-
-local function blast(pos, caster)
-	-- shockwave ring
-	local ring = Instance.new("Part")
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.3, 2, 2)
-	ring.Color = Color3.fromRGB(230, 170, 80)
-	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.2
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CFrame = CFrame.new(pos + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Parent = workspace
-	TweenService:Create(ring, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.3, AOE_RADIUS * 2, AOE_RADIUS * 2),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(ring, 0.4)
-
-	-- coconut shrapnel + dust
-	for i = 1, 10 do
-		local chunk = Instance.new("Part")
-		local s = math.random(25, 55) * 0.01
-		chunk.Size = Vector3.new(s, s, s)
-		chunk.Color = i % 3 == 0 and Color3.fromRGB(235, 230, 215) or BROWN
-		chunk.Material = Enum.Material.Wood
-		chunk.CFrame = CFrame.new(pos + Vector3.new(0, 1, 0))
-		chunk.AssemblyLinearVelocity = Vector3.new(math.random(-30, 30), math.random(15, 40), math.random(-30, 30))
-		chunk.CanCollide = false
-		chunk.CanQuery = false
-		chunk.Parent = workspace
-		Debris:AddItem(chunk, 1)
-		TweenService:Create(chunk, TweenInfo.new(1), {Transparency = 1}):Play()
-	end
-
-	-- damage
-	local casterChar = caster.Character
-	for _, model in ipairs(workspace:GetChildren()) do
-		if model:IsA("Model") and model ~= casterChar then
-			local mRoot = model:FindFirstChild("HumanoidRootPart")
-			local mHum = model:FindFirstChildOfClass("Humanoid")
-			if mRoot and mHum and mHum.Health > 0
-				and (mRoot.Position - pos).Magnitude <= AOE_RADIUS then
-				mHum:TakeDamage(DAMAGE)
+-- o: radius, damage, bull (radius), bullDamage, height, bullHeight. Returns whether it was a bullseye
+local function blast(at, caster, char, o)
+	local bull = false
+	local api = _G.CombatCoreAPI
+	for _, e in ipairs(CombatTargets.getAll(char)) do
+		local d = e.root.Position - at
+		local boss = e.model:GetAttribute("IsBoss") and 3 or 0
+		if d.Magnitude <= o.radius + boss and e.model:GetAttribute("Owner") ~= caster.UserId then
+			local flat = d * FLAT
+			local center = o.bull and flat.Magnitude <= o.bull + boss
+			e.model:SetAttribute("LastHitByUserId", caster.UserId)
+			e.model:SetAttribute("LastHitAt", tick())
+			e.hum:TakeDamage(center and o.bullDamage or o.damage)
+			if center and not e.model:GetAttribute("NoCredit") then bull = true end
+			if api and e.hum.Health > 0 and not e.root.Anchored then
+				api.launch(e, flat.Magnitude > 0.1 and flat.Unit or Vector3.zero, center and o.bullHeight or o.height, e.root.Position.Y, center and 2 or Rules.DRIFT)
 			end
 		end
 	end
+	return bull
 end
+local COCONUT = { radius = Rules.RADIUS, damage = Rules.DAMAGE, bull = Rules.BULL, bullDamage = Rules.BULL_DAMAGE, height = Rules.HOP, bullHeight = Rules.BULL_HEIGHT }
+local HERO = { radius = Rules.SELF_RADIUS, damage = Rules.SELF_DAMAGE, height = Rules.SELF_HEIGHT }
 
-local function fireMortar(caster, origin, target)
-	local shell = Instance.new("Part")
-	shell.Name = "MortarCoconut"
-	shell.Shape = Enum.PartType.Ball
-	shell.Size = Vector3.new(2, 2, 2)
-	shell.Color = BROWN
-	shell.Material = Enum.Material.Wood
-	shell.Anchored = true
-	shell.CanCollide = false
-	shell.CanQuery = false
-	shell.Position = origin
-	shell.Parent = workspace
-
-	-- ballistic solve for a fixed quick flight time -> steep mortar arc
-	local g = Vector3.new(0, -SHELL_GRAVITY, 0)
-	local delta = target - origin
-	local vel = (delta - 0.5 * g * SHELL_TIME * SHELL_TIME) / SHELL_TIME
-
-	task.spawn(function()
-		local pos = origin
-		local v = vel
-		local elapsed = 0
-		local spin = 0
-		while elapsed < SHELL_TIME + 0.5 do
-			local dt = RunService.Heartbeat:Wait()
-			elapsed = elapsed + dt
-			spin = spin + dt * 10
-			local newVel = v + g * dt
-			local newPos = pos + v * dt
-			if newPos.Y <= target.Y + 0.5 and elapsed > SHELL_TIME * 0.5 then
-				break
-			end
-			pos = newPos
-			v = newVel
-			shell.CFrame = CFrame.new(pos) * CFrame.Angles(spin, spin * 0.5, 0)
+local function shell(caster, char, body, from, to, shadow, hit)
+	lastId += 1
+	local id, start = lastId, workspace:GetServerTimeNow()
+	local time, high = Rules.arc(from, to)
+	tell("shell", body, id, from, to, start, caster.UserId, shadow)
+	local was, conn = from, nil
+	conn = RunService.Heartbeat:Connect(function()
+		local k = math.min((workspace:GetServerTimeNow() - start) / time, 1)
+		local at = Rules.point(from, to, high, k)
+		if not caster.Parent then conn:Disconnect() return end
+		if KiwiGuard.block(was, at, 1, caster) then
+			conn:Disconnect()
+			tell("shellGone", id, at)
+		elseif k >= 1 then
+			conn:Disconnect()
+			local bull = blast(to, caster, char, COCONUT)
+			tell("blast", id, to, bull and hit and hit() or false, bull)
 		end
-		shell:Destroy()
-		blast(target, caster)
+		was = at
 	end)
 end
 
-local function endCannon(player)
-	local sess = sessions[player]
-	if not sess or not sess.active then return end
-	sess.active = false
-	sess.cooldownUntil = tick() + COOLDOWN
-
-	if sess.reticle then sess.reticle:Destroy() end
-	for _, p in ipairs(sess.visuals or {}) do
-		if p and p.Parent then p:Destroy() end
-	end
-
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if root then root.Anchored = false end
-	if hum then
-		-- carry damage taken over proportionally: full pool = full original health
-		local frac = math.clamp(hum.Health / CANNON_HEALTH, 0, 1)
-		hum.MaxHealth = sess.origMax
-		hum.Health = math.max(1, math.floor(sess.origHealth * frac))
-		hum.WalkSpeed = 16
-		hum.JumpPower = 50
-	end
-end
-
-CannonStart.OnServerEvent:Connect(function(player)
-	local old = sessions[player]
-	if old and old.active then return end
-	if old and old.cooldownUntil and tick() < old.cooldownUntil - 0.1 then return end
-
-	local char = player.Character
-	if not char then return end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then return end
-
-	local sess = {
-		active = true,
-		shots = 0,
-		lastShot = 0,
-		origHealth = hum.Health,
-		origMax = hum.MaxHealth,
-		aimPos = groundPoint(root.Position + root.CFrame.LookVector * 25),
-		visuals = {},
-		startTime = tick(),
-	}
-	sessions[player] = sess
-
-	-- root in place + beefy health pool
-	root.Anchored = true
-	hum.WalkSpeed = 0
-	hum.JumpPower = 0
-	hum.MaxHealth = CANNON_HEALTH
-	hum.Health = CANNON_HEALTH
-
-	-- cannon visuals: angled barrel + base
-	local barrel = Instance.new("Part")
-	barrel.Name = "CannonBarrel"
-	barrel.Shape = Enum.PartType.Cylinder
-	barrel.Size = Vector3.new(5, 1.8, 1.8)
-	barrel.Color = DARK
-	barrel.Material = Enum.Material.Metal
-	barrel.Anchored = true
-	barrel.CanCollide = false
-	barrel.CanQuery = false
-	barrel.CFrame = root.CFrame * CFrame.new(0, 2, -1) * CFrame.Angles(0, math.rad(90), math.rad(50))
-	barrel.Parent = char
-	table.insert(sess.visuals, barrel)
-
-	local base = Instance.new("Part")
-	base.Name = "CannonBase"
-	base.Shape = Enum.PartType.Cylinder
-	base.Size = Vector3.new(0.6, 5, 5)
-	base.Color = BROWN
-	base.Material = Enum.Material.Wood
-	base.Anchored = true
-	base.CanCollide = false
-	base.CanQuery = false
-	base.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.7, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	base.Parent = char
-	table.insert(sess.visuals, base)
-
-	-- targeting reticle showing the blast area
-	local reticle = Instance.new("Part")
-	reticle.Name = "CannonReticle_" .. player.Name
-	reticle.Shape = Enum.PartType.Cylinder
-	reticle.Size = Vector3.new(0.15, AOE_RADIUS * 2, AOE_RADIUS * 2)
-	reticle.Color = Color3.fromRGB(255, 150, 50)
-	reticle.Material = Enum.Material.Neon
-	reticle.Transparency = 0.65
-	reticle.Anchored = true
-	reticle.CanCollide = false
-	reticle.CanQuery = false
-	reticle.CFrame = CFrame.new(sess.aimPos + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	reticle.Parent = workspace
-	sess.reticle = reticle
-
-	-- timeout / death watchdog
-	task.spawn(function()
-		while sess.active do
-			if tick() - sess.startTime > MODE_TIME then break end
-			local c = player.Character
-			local h = c and c:FindFirstChildOfClass("Humanoid")
-			if not h or h.Health <= 0 then break end
-			task.wait(0.25)
-		end
-		endCannon(player)
-	end)
-end)
-
-CannonAim.OnServerEvent:Connect(function(player, pos)
-	local sess = sessions[player]
-	if not sess or not sess.active then return end
-	if typeof(pos) ~= "Vector3" then return end
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-
-	-- clamp reticle within range of the cannon
-	local flat = Vector3.new(pos.X, root.Position.Y, pos.Z)
-	local offset = flat - root.Position
-	if offset.Magnitude > MAX_RANGE then
-		flat = root.Position + offset.Unit * MAX_RANGE
-	end
-	sess.aimPos = groundPoint(flat)
-	if sess.reticle then
-		sess.reticle.CFrame = CFrame.new(sess.aimPos + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	end
-end)
-
-CannonFire.OnServerEvent:Connect(function(player)
-	local sess = sessions[player]
-	if not sess or not sess.active then return end
-	if sess.shots >= SHOTS then return end
-	local t = tick()
-	if t - sess.lastShot < SHOT_GAP then return end
-	sess.lastShot = t
-	sess.shots = sess.shots + 1
-
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-
-	fireMortar(player, root.Position + Vector3.new(0, 4, 0), sess.aimPos)
-
-	if sess.shots >= SHOTS then
-		-- let the last shell leave the barrel, then pack up
-		task.delay(0.3, function() endCannon(player) end)
-	end
-end)
-
-CannonStop.OnServerEvent:Connect(function(player)
-	endCannon(player)
-end)
-
-game.Players.PlayerRemoving:Connect(function(player)
-	endCannon(player)
+------------------------------------------------------------ in and out
+local function finish(player, S, how)
+	if sessions[player] ~= S then return end
 	sessions[player] = nil
+	readyAt[player] = os.clock() + Rules.COOLDOWN
+	local char, hum, root = S.char, S.hum, S.root
+	if char.Parent then
+		for _, a in ipairs({ "CannonForm", "CannonAim", "CannonAmmo" }) do char:SetAttribute(a, nil) end
+		root.Anchored = false
+	end
+	if hum.Parent and hum.Health > 0 then
+		local left = math.clamp(hum.Health / Rules.HEALTH, 0, 1) -- damage counts in proportion
+		char:SetAttribute("HealthResetAt", tick())
+		hum.MaxHealth = S.max
+		hum.Health = math.max(1, math.ceil(S.health * left))
+		hum.WalkSpeed, hum.JumpPower = 16, 50
+	end
+	if how then tell("pack", char) end
+end
+
+Abilities:WaitForChild("CannonStart").OnServerEvent:Connect(function(player, aim)
+	if sessions[player] or os.clock() < (readyAt[player] or 0) - 0.3 then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 or root.Anchored or root:FindFirstChild("SwallowWeld") then return end
+	if char:GetAttribute("FlytrapForm") or char:GetAttribute("SunForm") or char:GetAttribute("CombatStunned") or char:GetAttribute("WalnutStunned") then return end
+	if _G.WalnutHelmetAPI then _G.WalnutHelmetAPI.shrink(player) end -- a giant does not fit in
+	if _G.CocoAPI and _G.CocoAPI.dropShield then _G.CocoAPI.dropShield(player) end
+	local base = Rules.ground(root.Position, 2) or root.Position - UP * 3
+	local S = { char = char, root = root, hum = hum, base = base, health = hum.Health, max = hum.MaxHealth, ammo = Rules.AMMO, won = 0, shotAt = 0, start = os.clock() }
+	S.aim = Rules.clampAim(base, point(aim) and aim or root.Position + root.CFrame.LookVector * 30)
+	sessions[player] = S
+	root.Anchored = true
+	hum.WalkSpeed, hum.JumpPower = 0, 0
+	char:SetAttribute("HealthResetAt", tick())
+	hum.MaxHealth, hum.Health = Rules.HEALTH, Rules.HEALTH
+	char:SetAttribute("CannonAim", S.aim)
+	char:SetAttribute("CannonAmmo", S.ammo)
+	char:SetAttribute("CannonForm", "up")
+	tell("cannon", char, base)
+	task.spawn(function()
+		while sessions[player] == S do
+			if not char.Parent or hum.Health <= 0 or (S.form ~= "fly" and os.clock() - S.start > Rules.TIME) then finish(player, S, true) end
+			task.wait(0.2)
+		end
+	end)
 end)
 
+local function setAim(S, at)
+	if point(at) then
+		at = Rules.clampAim(S.base, at)
+		S.aim = Rules.ground(at) or at
+		S.char:SetAttribute("CannonAim", S.aim)
+	end
+end
+Abilities:WaitForChild("CannonAim").OnServerEvent:Connect(function(player, at)
+	local S = sessions[player]
+	if S and S.form ~= "fly" then setAim(S, at) end
+end)
+
+local function launch(player, S) -- the hero is the cannonball
+	S.form = "fly"
+	S.char:SetAttribute("CannonForm", "fly")
+	local _, _, _, from = Rules.barrel(S.base, S.aim)
+	local to = S.aim + UP * math.max(2, S.root.Position.Y - S.base.Y)
+	local time = Rules.arc(from, to)
+	tell("launch", S.char, from, to, workspace:GetServerTimeNow() + Rules.LOAD, S.aim)
+	task.wait(Rules.LOAD - 0.1)
+	if sessions[player] ~= S then return end
+	S.root.Anchored = false
+	pcall(function() S.root:SetNetworkOwner(player) end) -- their own screen flies them
+	task.wait(time + 0.1)
+	if sessions[player] ~= S or S.hum.Health <= 0 then return end
+	blast(S.aim, player, S.char, HERO)
+	tell("slam", S.char, S.aim)
+	finish(player, S)
+end
+Abilities:WaitForChild("CannonFire").OnServerEvent:Connect(function(player, what, at)
+	local S = sessions[player]
+	if not S or S.form == "fly" or S.hum.Health <= 0 then return end
+	setAim(S, at)
+	local now = os.clock()
+	if what == "me" then
+		if now - S.start > 0.5 then launch(player, S) end
+		return
+	end
+	if S.ammo <= 0 or now - S.shotAt < Rules.GAP - 0.08 then return end
+	S.shotAt = now
+	S.ammo -= 1
+	S.char:SetAttribute("CannonAmmo", S.ammo)
+	local _, _, _, from = Rules.barrel(S.base, S.aim)
+	shell(player, S.char, S.char, from, S.aim, nil, function() -- a bullseye
+		if sessions[player] ~= S or S.form == "fly" or S.won >= Rules.BONUS then return false end
+		S.won += 1
+		S.ammo += 1
+		S.char:SetAttribute("CannonAmmo", S.ammo)
+		return true
+	end)
+end)
+Abilities:WaitForChild("CannonStop").OnServerEvent:Connect(function(player)
+	local S = sessions[player]
+	if S and S.form ~= "fly" then finish(player, S, true) end
+end)
+Players.PlayerRemoving:Connect(function(p)
+	if sessions[p] then finish(p, sessions[p]) end
+	readyAt[p] = nil
+end)
+
+_G.CocoAPI = _G.CocoAPI or {}
+_G.CocoAPI.shell = shell -- the pomegranate's shadow clone has a cannon too
 print("CannonHandler loaded!")

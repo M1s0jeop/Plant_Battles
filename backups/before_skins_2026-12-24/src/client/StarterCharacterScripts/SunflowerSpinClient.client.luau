@@ -1,0 +1,35 @@
+-- SunflowerSpinClient: the key of Sunny Bloom. The petals open around you and go round once; stay close to your enemies, the three special ones heal you.
+-- The server decides who is hit (SunflowerSpinHandler); your own petals are shown at once (SunMoves).
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SunflowerSpin = RS:WaitForChild("Abilities"):WaitForChild("SunflowerSpin")
+local Rules = require(RS:WaitForChild("SunRules"))
+local Moves = require(RS:WaitForChild("SunMoves"))
+
+local character = script.Parent
+local root = character:WaitForChild("HumanoidRootPart")
+local hum = character:WaitForChild("Humanoid")
+local lastUsed = -Rules.SPIN_COOLDOWN
+
+local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
+local function myKey()
+	for slot, id in pairs(_G.EquippedAbilities or {}) do
+		if id == "sunflower_orbs" then return KEYS[slot] end
+	end
+	return nil
+end
+RunService.Heartbeat:Connect(function()
+	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+	_G.AbilityCooldowns["sunflower_orbs"] = { lastUsed = lastUsed, cd = Rules.SPIN_COOLDOWN }
+end)
+
+UIS.InputBegan:Connect(function(input, processed)
+	if processed or hum.Health <= 0 then return end
+	local key = myKey()
+	if not key or input.KeyCode ~= key or tick() - lastUsed < Rules.SPIN_COOLDOWN or _G.MenuOpen then return end
+	if character:GetAttribute("SunForm") == "tower" or character:GetAttribute("FlytrapForm") or root:FindFirstChild("SwallowWeld") then return end
+	lastUsed = tick()
+	SunflowerSpin:FireServer()
+	Moves.spin(character, Rules.angleOf(root.CFrame.LookVector * Vector3.new(1, 0, 1)), false, { mine = true })
+end)

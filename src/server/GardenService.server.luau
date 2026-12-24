@@ -1,5 +1,6 @@
 -- GardenService v3:
--- - Players buy Seed Packs of different rarities (Common, Rare, Legendary) at the Gardener's Shop.
+-- - Players buy Seed Packs of different rarities (Common, Rare, Legendary) at the Gardener's Shop, keep them in their bag
+--   and slash them open for pieces of seeds (PackHandler, PlantProgression). Enough pieces become a seed.
 -- - Seeds go into their inventory and can be freely planted anywhere in their garden with size-based spacing.
 -- - Each plant grows through 3 Stages over playtime, with combat points shaving time off the next stage.
 -- - Stage 1, 2, and 3 unlock the 1st, 2nd, and 3rd abilities of that plant tree.
@@ -7,8 +8,11 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local DSS = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 
 local Prog = require(RS:WaitForChild("PlantProgression"))
+local PlantVisuals = require(RS:WaitForChild("PlantVisuals"))
+local Skins = require(RS:WaitForChild("PlantSkins"))
 local Remotes = RS:WaitForChild("GardenRemotes")
 local PlantSeed = Remotes:WaitForChild("PlantSeed")
 local WaterPlant = Remotes:WaitForChild("WaterPlant")
@@ -23,12 +27,19 @@ if not ToggleDevMode then
 end
 
 local store = DSS:GetDataStore("PlantBattles_Garden_v3")
-local NUM_GARDENS = 10
+local NUM_GARDENS = 6
+local WATER_DURATION = 180 -- 3 minutes of active 2x watering boost per splash
+local WATER_MULT = 2.0
 
 local DATA = {}
 local DEV_SNAPSHOTS = {} -- [userId] = { nectar = number, seeds = table, plants = table, savedAt = number }
 local CLAIMED = {}   -- gardenIndex -> userId
 local plantIdCounter = 0
+
+local function makePlantId(userId)
+	plantIdCounter += 1
+	return "p_" .. HttpService:GenerateGUID(false)
+end
 
 local function deepCopy(orig)
 	if type(orig) ~= "table" then return orig end
@@ -39,15 +50,53 @@ local function deepCopy(orig)
 	return copy
 end
 
--- garden soil beds + bounds
+-- garden soil beds + gate anchors + bounds
 local GARDEN_BEDS = {}
+local CLAIM_ANCHORS = {}
+local SIGN_ANCHORS = {}
+local function ensureGateAnchor(plot, name, pos)
+	local a = plot:FindFirstChild(name)
+	if not a then
+		a = Instance.new("Part")
+		a.Name = name
+		a.Size = Vector3.new(2, 2, 2)
+		a.Transparency = 1
+		a.Anchored = true
+		a.CanCollide = false
+		a.CanQuery = false
+		a.CanTouch = false
+		a.CastShadow = false
+		a.Parent = plot
+	end
+	a.Position = pos
+	return a
+end
+
 local function indexBeds()
-	local gardens = workspace.Map:FindFirstChild("Gardens")
+	local map = workspace:WaitForChild("Map", 15)
+	local gardens = map and map:WaitForChild("Gardens", 15)
 	if not gardens then return end
 	for i = 1, NUM_GARDENS do
 		local plot = gardens:FindFirstChild("Garden_" .. i)
 		if plot then
-			GARDEN_BEDS[i] = plot:FindFirstChild("SoilBed") or plot:FindFirstChild("DirtRim1") or plot:FindFirstChildWhichIsA("BasePart")
+			local bed = plot:FindFirstChild("SoilBed") or plot:FindFirstChild("DirtRim1") or plot:FindFirstChildWhichIsA("BasePart")
+			GARDEN_BEDS[i] = bed
+			if bed then
+				bed.CanQuery = true
+				local gateSumZ, gateCount = 0, 0
+				for _, ch in ipairs(plot:GetChildren()) do
+					if ch:IsA("BasePart") and ch.Name == "GatePost" then
+						gateSumZ += ch.Position.Z
+						gateCount += 1
+					end
+				end
+				local gateZ = (gateCount > 0) and (gateSumZ / gateCount) or bed.Position.Z
+				local isWest = bed.Position.X < 0
+				local claimX = isWest and -54.2 or 54.2
+				local signX = isWest and -57.6 or 57.6
+				CLAIM_ANCHORS[i] = ensureGateAnchor(plot, "ClaimAnchor", Vector3.new(claimX, bed.Position.Y + 1.45, gateZ))
+				SIGN_ANCHORS[i] = ensureGateAnchor(plot, "SignAnchor", Vector3.new(signX, bed.Position.Y + 11.55, gateZ))
+			end
 		end
 	end
 end
@@ -95,7 +144,7 @@ local function fracToWorld(idx, fx, fz)
 end
 
 local function defaultData()
-	return { seeds = {}, plants = {} }
+	return { seeds = {}, plants = {}, packs = {}, pieces = {} }
 end
 
 -- ===== unlocked abilities (starter abilities + union across all planted plants' stages) =====
@@ -133,142 +182,233 @@ local function updateSeedLeaderstat(player, pdata)
 end
 
 -- ===== 3-Stage World Plant Visuals =====
-local plantModels = {} -- [plantId] = { model = Model, tier = number, timerLbl = TextLabel, titleLbl = TextLabel }
+local plantModels = {} -- [plantId] = { model = Model, tier = number, timerLbl = TextLabel, titleLbl = TextLabel, billboard = BillboardGui, baseTopOffset = number, scale = number, isCustom = boolean }
 
-local function formatPlantTimerText(plantName, growth)
-	local tier = Prog.tierForGrowth(plantName, growth)
-	if tier >= Prog.MAX_TIER then
-		return "✨ STAGE 3 (MAX)"
-	end
-	local rem = Prog.timeRemaining(plantName, growth)
-	return "⏳ Next Stage: " .. Prog.formatDuration(rem)
+local function stageProgress(plantName, growth)
+	local tier = Prog.tierForGrowth(plantName, growth or 0)
+	if tier >= Prog.MAX_TIER then return 1 end
+	local thresholds = Prog.getThresholds(plantName)
+	local startT = thresholds[tier] or 0
+	local nextT = thresholds[tier + 1] or startT
+	if nextT <= startT then return 1 end
+	return math.clamp(((growth or 0) - startT) / (nextT - startT), 0, 1)
 end
 
-local function buildPlantVisual(plant, growth, pos)
+local function getPlantEffectiveRate(plantName, wateredLeft)
+	local weatherMult, autoWaters, pausesWaterDecay, wDef = 1.0, false, false, nil
+	if _G.GetWeatherGardenMultiplier then
+		weatherMult, autoWaters, pausesWaterDecay, wDef = _G.GetWeatherGardenMultiplier(plantName)
+	end
+	local isWatered = autoWaters or ((wateredLeft or 0) > 0)
+	local totalMult = (isWatered and WATER_MULT or 1.0) * (weatherMult or 1.0)
+	return totalMult, isWatered, autoWaters, pausesWaterDecay, wDef
+end
+
+local function formatPlantTimerText(plantName, growth, wateredLeft)
+	local tier = Prog.tierForGrowth(plantName, growth)
+	if tier >= Prog.MAX_TIER then
+		return "✨ STAGE 3 (MAX)", Color3.fromRGB(255, 230, 90)
+	end
+	local rem = Prog.timeRemaining(plantName, growth)
+	local totalMult, isWatered, autoWaters, _, wDef = getPlantEffectiveRate(plantName, wateredLeft)
+	if totalMult > 1.01 then
+		local badge = "💧"
+		if wDef and wDef.id and wDef.id ~= "Clear" and (autoWaters or (wDef.gardenMult and wDef.gardenMult > 1.0)) then
+			badge = wDef.icon or "✨"
+		end
+		return string.format("%s %.1fx • %s", badge, totalMult, Prog.formatDuration(rem)),
+			isWatered and Color3.fromRGB(116, 228, 255) or Color3.fromRGB(255, 226, 118)
+	end
+	return "⏳ Next Stage: " .. Prog.formatDuration(rem), Color3.fromRGB(220, 245, 220)
+end
+
+local function ensureWaterFX(rootAdornee, isWatered)
+	local fx = rootAdornee:FindFirstChild("WateredDewVFX")
+	if not fx then
+		fx = Instance.new("ParticleEmitter")
+		fx.Name = "WateredDewVFX"
+		fx.Rate = 4
+		fx.Lifetime = NumberRange.new(0.8, 1.3)
+		fx.Speed = NumberRange.new(0.6, 1.6)
+		fx.SpreadAngle = Vector2.new(120, 120)
+		fx.Acceleration = Vector3.new(0, -3.5, 0)
+		fx.LightEmission = 0.65
+		fx.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.22),
+			NumberSequenceKeypoint.new(0.6, 0.18),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		fx.Color = ColorSequence.new(Color3.fromRGB(108, 214, 255), Color3.fromRGB(218, 246, 255))
+		fx.Parent = rootAdornee
+	end
+	fx.Enabled = isWatered == true
+	return fx
+end
+
+local function ensureWaterPrompt(rootAdornee, ownerId, plantId, plantName, tier)
+	local existing = rootAdornee:FindFirstChild("WaterPrompt")
+	if tier >= Prog.MAX_TIER then
+		if existing then existing:Destroy() end
+		return nil
+	end
+	if not existing then
+		existing = Instance.new("ProximityPrompt")
+		existing.Name = "WaterPrompt"
+		existing.ActionText = "Water"
+		existing.ObjectText = plantName
+		existing.KeyboardKeyCode = Enum.KeyCode.E
+		existing.HoldDuration = 0.12
+		existing.MaxActivationDistance = 12
+		existing.RequiresLineOfSight = false
+		existing.Style = Enum.ProximityPromptStyle.Custom
+		existing.Parent = rootAdornee
+	end
+	existing:SetAttribute("OwnerUserId", ownerId)
+	existing:SetAttribute("PlantId", plantId)
+	existing:SetAttribute("PlantName", plantName)
+	return existing
+end
+
+local function buildPlantVisual(plant, growth, pos, wateredLeft, ownerId, plantId)
 	local info = Prog.PLANTS[plant] or {}
 	local tier = Prog.tierForGrowth(plant, growth or 0)
 	local plantColor = info.color or Color3.fromRGB(120, 200, 120)
-	local radius = Prog.getRadius(plant)
 
-	local model = Instance.new("Model")
-	model.Name = "GardenPlant_" .. plant
-
-	-- Subtle soil mound base sized to the stage
-	local moundDiam = math.min(radius * 1.4, 1.4 + tier * 0.7)
-	local mound = Instance.new("Part")
-	mound.Name = "Mound"
-	mound.Shape = Enum.PartType.Cylinder
-	mound.Anchored = true; mound.CanCollide = false; mound.CanQuery = false
-	mound.Size = Vector3.new(0.45, moundDiam, moundDiam)
-	mound.Color = Color3.fromRGB(92, 62, 38)
-	mound.Material = Enum.Material.Ground
-	mound.CFrame = CFrame.new(pos + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	mound.Parent = model
-
-	-- Stem / Trunk (grows taller and thicker each stage)
-	local stemH = (tier == 1 and 1.6) or (tier == 2 and 3.1) or 4.8
-	local stemW = (tier == 1 and 0.45) or (tier == 2 and 0.75) or 1.15
-	local stem = Instance.new("Part")
-	stem.Name = "Stem"
-	stem.Anchored = true; stem.CanCollide = false; stem.CanQuery = false
-	stem.Size = Vector3.new(stemW, stemH, stemW)
-	stem.Color = (tier == 3 and Color3.fromRGB(85, 130, 55)) or Color3.fromRGB(70, 155, 60)
-	stem.Material = Enum.Material.SmoothPlastic
-	stem.CFrame = CFrame.new(pos + Vector3.new(0, stemH / 2, 0))
-	stem.Parent = model
-	model.PrimaryPart = stem
-
-	if tier == 1 then
-		-- STAGE 1: Cute Sprout (2 angled leaves + small bud)
-		for side = -1, 1, 2 do
-			local leaf = Instance.new("Part")
-			leaf.Name = "SproutLeaf"
-			leaf.Anchored = true; leaf.CanCollide = false; leaf.CanQuery = false
-			leaf.Size = Vector3.new(0.9, 0.25, 0.5)
-			leaf.Color = Color3.fromRGB(95, 200, 85)
-			leaf.Material = Enum.Material.SmoothPlastic
-			leaf.CFrame = CFrame.new(pos + Vector3.new(side * 0.45, stemH * 0.75, 0)) * CFrame.Angles(0, 0, math.rad(side * 25))
-			leaf.Parent = model
-		end
-		local bud = Instance.new("Part")
-		bud.Name = "Canopy"
-		bud.Shape = Enum.PartType.Ball
-		bud.Anchored = true; bud.CanCollide = false; bud.CanQuery = false
-		bud.Size = Vector3.new(1.1, 1.1, 1.1)
-		bud.Color = plantColor
-		bud.Material = Enum.Material.SmoothPlastic
-		bud.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.35, 0))
-		bud.Parent = model
-	elseif tier == 2 then
-		-- STAGE 2: Medium Bush / Growing Sapling with side leaves & budding fruits
-		local canopy = Instance.new("Part")
-		canopy.Name = "Canopy"
-		canopy.Shape = Enum.PartType.Ball
-		canopy.Anchored = true; canopy.CanCollide = false; canopy.CanQuery = false
-		canopy.Size = Vector3.new(2.7, 2.4, 2.7)
-		canopy.Color = Color3.fromRGB(65, 165, 65)
-		canopy.Material = Enum.Material.SmoothPlastic
-		canopy.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.5, 0))
-		canopy.Parent = model
-
-		for i = 1, 2 do
-			local ang = math.rad(i * 180 + 35)
-			local fruit = Instance.new("Part")
-			fruit.Name = "BudFruit"
-			fruit.Shape = Enum.PartType.Ball
-			fruit.Anchored = true; fruit.CanCollide = false; fruit.CanQuery = false
-			fruit.Size = Vector3.new(1.0, 1.0, 1.0)
-			fruit.Color = plantColor
-			fruit.Material = Enum.Material.SmoothPlastic
-			fruit.CFrame = CFrame.new(pos + Vector3.new(math.cos(ang) * 1.1, stemH + 0.7, math.sin(ang) * 1.1))
-			fruit.Parent = model
+	local model, rootAdornee, baseTopOffset, initialScale, isCustom
+	if PlantVisuals.hasCustomVisual(plant) then
+		isCustom = true
+		model, rootAdornee, baseTopOffset = PlantVisuals.build(plant, tier, pos, ownerId and Skins.of(ownerId, plant))
+		initialScale = PlantVisuals.stageScale(tier, stageProgress(plant, growth))
+		if math.abs(initialScale - 1) > 0.005 then
+			model:ScaleTo(initialScale)
 		end
 	else
-		-- STAGE 3: Full-Grown Lush Plant with layered canopy & glowing fruits/bloom
-		local mainCanopy = Instance.new("Part")
-		mainCanopy.Name = "Canopy"
-		mainCanopy.Shape = Enum.PartType.Ball
-		mainCanopy.Anchored = true; mainCanopy.CanCollide = false; mainCanopy.CanQuery = false
-		mainCanopy.Size = Vector3.new(4.0, 3.5, 4.0)
-		mainCanopy.Color = Color3.fromRGB(55, 155, 55)
-		mainCanopy.Material = Enum.Material.SmoothPlastic
-		mainCanopy.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.8, 0))
-		mainCanopy.Parent = model
+		isCustom = false
+		initialScale = 1
+		local radius = Prog.getRadius(plant)
 
-		for i = 1, 4 do
-			local ang = math.rad(i * 90)
-			local fruit = Instance.new("Part")
-			fruit.Name = "RipeFruit"
-			fruit.Shape = Enum.PartType.Ball
-			fruit.Anchored = true; fruit.CanCollide = false; fruit.CanQuery = false
-			fruit.Size = Vector3.new(1.3, 1.3, 1.3)
-			fruit.Color = plantColor
-			fruit.Material = Enum.Material.Neon
-			fruit.CFrame = CFrame.new(pos + Vector3.new(math.cos(ang) * 1.65, stemH + 0.9, math.sin(ang) * 1.65))
-			fruit.Parent = model
+		model = Instance.new("Model")
+		model.Name = "GardenPlant_" .. plant
+
+		-- Subtle soil mound base sized to the stage
+		local moundDiam = math.min(radius * 1.4, 1.4 + tier * 0.7)
+		local mound = Instance.new("Part")
+		mound.Name = "Mound"
+		mound.Shape = Enum.PartType.Cylinder
+		mound.Anchored = true; mound.CanCollide = false; mound.CanQuery = false
+		mound.Size = Vector3.new(0.45, moundDiam, moundDiam)
+		mound.Color = Color3.fromRGB(92, 62, 38)
+		mound.Material = Enum.Material.Ground
+		mound.CFrame = CFrame.new(pos + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		mound.Parent = model
+
+		-- Stem / Trunk (grows taller and thicker each stage)
+		local stemH = (tier == 1 and 1.6) or (tier == 2 and 3.1) or 4.8
+		local stemW = (tier == 1 and 0.45) or (tier == 2 and 0.75) or 1.15
+		local stem = Instance.new("Part")
+		stem.Name = "Stem"
+		stem.Anchored = true; stem.CanCollide = false; stem.CanQuery = false
+		stem.Size = Vector3.new(stemW, stemH, stemW)
+		stem.Color = (tier == 3 and Color3.fromRGB(85, 130, 55)) or Color3.fromRGB(70, 155, 60)
+		stem.Material = Enum.Material.SmoothPlastic
+		stem.CFrame = CFrame.new(pos + Vector3.new(0, stemH / 2, 0))
+		stem.Parent = model
+		model.PrimaryPart = stem
+		rootAdornee = stem
+
+		if tier == 1 then
+			-- STAGE 1: Cute Sprout (2 angled leaves + small bud)
+			for side = -1, 1, 2 do
+				local leaf = Instance.new("Part")
+				leaf.Name = "SproutLeaf"
+				leaf.Anchored = true; leaf.CanCollide = false; leaf.CanQuery = false
+				leaf.Size = Vector3.new(0.9, 0.25, 0.5)
+				leaf.Color = Color3.fromRGB(95, 200, 85)
+				leaf.Material = Enum.Material.SmoothPlastic
+				leaf.CFrame = CFrame.new(pos + Vector3.new(side * 0.45, stemH * 0.75, 0)) * CFrame.Angles(0, 0, math.rad(side * 25))
+				leaf.Parent = model
+			end
+			local bud = Instance.new("Part")
+			bud.Name = "Canopy"
+			bud.Shape = Enum.PartType.Ball
+			bud.Anchored = true; bud.CanCollide = false; bud.CanQuery = false
+			bud.Size = Vector3.new(1.1, 1.1, 1.1)
+			bud.Color = plantColor
+			bud.Material = Enum.Material.SmoothPlastic
+			bud.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.35, 0))
+			bud.Parent = model
+		elseif tier == 2 then
+			-- STAGE 2: Medium Bush / Growing Sapling with side leaves & budding fruits
+			local canopy = Instance.new("Part")
+			canopy.Name = "Canopy"
+			canopy.Shape = Enum.PartType.Ball
+			canopy.Anchored = true; canopy.CanCollide = false; canopy.CanQuery = false
+			canopy.Size = Vector3.new(2.7, 2.4, 2.7)
+			canopy.Color = Color3.fromRGB(65, 165, 65)
+			canopy.Material = Enum.Material.SmoothPlastic
+			canopy.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.5, 0))
+			canopy.Parent = model
+
+			for i = 1, 2 do
+				local ang = math.rad(i * 180 + 35)
+				local fruit = Instance.new("Part")
+				fruit.Name = "BudFruit"
+				fruit.Shape = Enum.PartType.Ball
+				fruit.Anchored = true; fruit.CanCollide = false; fruit.CanQuery = false
+				fruit.Size = Vector3.new(1.0, 1.0, 1.0)
+				fruit.Color = plantColor
+				fruit.Material = Enum.Material.SmoothPlastic
+				fruit.CFrame = CFrame.new(pos + Vector3.new(math.cos(ang) * 1.1, stemH + 0.7, math.sin(ang) * 1.1))
+				fruit.Parent = model
+			end
+		else
+			-- STAGE 3: Full-Grown Lush Plant with layered canopy & glowing fruits/bloom
+			local mainCanopy = Instance.new("Part")
+			mainCanopy.Name = "Canopy"
+			mainCanopy.Shape = Enum.PartType.Ball
+			mainCanopy.Anchored = true; mainCanopy.CanCollide = false; mainCanopy.CanQuery = false
+			mainCanopy.Size = Vector3.new(4.0, 3.5, 4.0)
+			mainCanopy.Color = Color3.fromRGB(55, 155, 55)
+			mainCanopy.Material = Enum.Material.SmoothPlastic
+			mainCanopy.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 0.8, 0))
+			mainCanopy.Parent = model
+
+			for i = 1, 4 do
+				local ang = math.rad(i * 90)
+				local fruit = Instance.new("Part")
+				fruit.Name = "RipeFruit"
+				fruit.Shape = Enum.PartType.Ball
+				fruit.Anchored = true; fruit.CanCollide = false; fruit.CanQuery = false
+				fruit.Size = Vector3.new(1.3, 1.3, 1.3)
+				fruit.Color = plantColor
+				fruit.Material = Enum.Material.Neon
+				fruit.CFrame = CFrame.new(pos + Vector3.new(math.cos(ang) * 1.65, stemH + 0.9, math.sin(ang) * 1.65))
+				fruit.Parent = model
+			end
+
+			local crown = Instance.new("Part")
+			crown.Name = "CrownBloom"
+			crown.Shape = Enum.PartType.Ball
+			crown.Anchored = true; crown.CanCollide = false; crown.CanQuery = false
+			crown.Size = Vector3.new(1.6, 1.6, 1.6)
+			crown.Color = plantColor
+			crown.Material = Enum.Material.SmoothPlastic
+			crown.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 2.5, 0))
+			crown.Parent = model
 		end
 
-		local crown = Instance.new("Part")
-		crown.Name = "CrownBloom"
-		crown.Shape = Enum.PartType.Ball
-		crown.Anchored = true; crown.CanCollide = false; crown.CanQuery = false
-		crown.Size = Vector3.new(1.6, 1.6, 1.6)
-		crown.Color = plantColor
-		crown.Material = Enum.Material.SmoothPlastic
-		crown.CFrame = CFrame.new(pos + Vector3.new(0, stemH + 2.5, 0))
-		crown.Parent = model
+		baseTopOffset = stemH + (tier == 1 and 1.8 or (tier == 2 and 2.6 or 3.8))
 	end
 
 	-- Overhead BillboardGui showing Plant Name, Stage (1..3), and Live Timer
-	local topOffset = stemH + (tier == 1 and 1.8 or (tier == 2 and 2.6 or 3.8))
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "PlantBillboard"
 	bb.Size = UDim2.new(0, 150, 0, 44)
-	bb.StudsOffset = Vector3.new(0, topOffset, 0)
+	bb.StudsOffset = Vector3.new(0, baseTopOffset * initialScale, 0)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 55
-	bb.Adornee = stem
-	bb.Parent = stem
+	bb.Adornee = rootAdornee
+	bb.Parent = rootAdornee
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "TitleLabel"
@@ -281,19 +421,24 @@ local function buildPlantVisual(plant, growth, pos)
 	titleLbl.TextStrokeTransparency = 0.25
 	titleLbl.Parent = bb
 
+	local timerText, timerColor = formatPlantTimerText(plant, growth or 0, wateredLeft)
 	local timerLbl = Instance.new("TextLabel")
 	timerLbl.Name = "TimerLabel"
 	timerLbl.Size = UDim2.new(1, 0, 0.45, 0)
 	timerLbl.Position = UDim2.new(0, 0, 0.55, 0)
 	timerLbl.BackgroundTransparency = 1
-	timerLbl.Text = formatPlantTimerText(plant, growth or 0)
+	timerLbl.Text = timerText
 	timerLbl.TextScaled = true
 	timerLbl.Font = Enum.Font.GothamBold
-	timerLbl.TextColor3 = (tier >= 3) and Color3.fromRGB(255, 230, 90) or Color3.fromRGB(220, 245, 220)
+	timerLbl.TextColor3 = timerColor
 	timerLbl.TextStrokeTransparency = 0.3
 	timerLbl.Parent = bb
 
-	return model, tier, timerLbl, titleLbl
+	local _, isWatered = getPlantEffectiveRate(plant, wateredLeft)
+	local dewFx = ensureWaterFX(rootAdornee, isWatered and tier < Prog.MAX_TIER)
+	ensureWaterPrompt(rootAdornee, ownerId, plantId, plant, tier)
+
+	return model, tier, timerLbl, titleLbl, bb, baseTopOffset, initialScale, isCustom, dewFx, rootAdornee
 end
 
 local function refreshPlantVisuals(player)
@@ -310,26 +455,57 @@ local function refreshPlantVisuals(player)
 		local newTier = Prog.tierForGrowth(pl.plant, pl.growth or 0)
 
 		local existing = plantModels[pl.id]
-		if existing and existing.model and existing.model.Parent and existing.tier == newTier then
-			-- Same stage: just update the timer text without destroying/rebuilding the 3D parts
+		local skin = Skins.of(player, pl.plant)
+		if existing and existing.model and existing.model.Parent and existing.skin == skin and existing.tier == newTier and existing.garden == pdata.garden and existing.plant == pl.plant then
+			-- Same stage & garden: update timer text, boost color & dew VFX without rebuilding 3D parts
+			local timerText, timerColor = formatPlantTimerText(pl.plant, pl.growth or 0, pl.wateredLeft)
 			if existing.timerLbl then
-				existing.timerLbl.Text = formatPlantTimerText(pl.plant, pl.growth or 0)
+				existing.timerLbl.Text = timerText
+				existing.timerLbl.TextColor3 = timerColor
+			end
+			if existing.dewFx then
+				local _, isWatered = getPlantEffectiveRate(pl.plant, pl.wateredLeft)
+				existing.dewFx.Enabled = isWatered and newTier < Prog.MAX_TIER
+			end
+			if existing.isCustom then
+				local newScale = PlantVisuals.stageScale(newTier, stageProgress(pl.plant, pl.growth or 0))
+				if math.abs(newScale - (existing.scale or 1)) > 0.005 then
+					existing.model:ScaleTo(newScale)
+					if existing.billboard then
+						existing.billboard.StudsOffset = Vector3.new(0, existing.baseTopOffset * newScale, 0)
+					end
+					existing.scale = newScale
+				end
 			end
 		else
+			local wasStageUp = existing and existing.tier and existing.garden == pdata.garden and (newTier > existing.tier or existing.skin ~= skin)
 			if existing and existing.model then
 				existing.model:Destroy()
 			end
-			local model, tier, timerLbl, titleLbl = buildPlantVisual(pl.plant, pl.growth or 0, pos)
+			local model, tier, timerLbl, titleLbl, bb, baseTopOffset, scale, isCustom, dewFx, rootAdornee = buildPlantVisual(pl.plant, pl.growth or 0, pos, pl.wateredLeft, player.UserId, pl.id)
 			model:SetAttribute("Owner", player.UserId)
 			model:SetAttribute("PlantId", pl.id)
 			model.Parent = workspace
 			plantModels[pl.id] = {
 				model = model,
 				tier = tier,
+				garden = pdata.garden,
+				plant = pl.plant,
+				skin = skin,
 				timerLbl = timerLbl,
 				titleLbl = titleLbl,
+				billboard = bb,
+				baseTopOffset = baseTopOffset,
+				scale = scale,
+				isCustom = isCustom,
+				dewFx = dewFx,
+				rootAdornee = rootAdornee,
 				owner = player.UserId,
 			}
+			if wasStageUp and isCustom then
+				local info = Prog.PLANTS[pl.plant]
+				PlantVisuals.playStageUpEffect(pos, newTier, info and info.color)
+			end
 		end
 	end
 
@@ -342,38 +518,79 @@ local function refreshPlantVisuals(player)
 	end
 end
 
-local function syncToClient(player)
+local function syncToClient(player, extraFlags)
 	local pdata = DATA[player.UserId]
 	if not pdata then return end
 	updateSeedLeaderstat(player, pdata)
+	for _, rarity in ipairs(Prog.PACK_ORDER) do player:SetAttribute("Pack" .. rarity, pdata.packs[rarity] or 0) end -- for the shop, the seed bag and PackClient
 	local claimedStatus = {}
-	for i = 1, NUM_GARDENS do claimedStatus[i] = CLAIMED[i] ~= nil end
+	local claimedOwners = {}
+	for i = 1, NUM_GARDENS do
+		local uid = CLAIMED[i]
+		claimedStatus[i] = uid ~= nil
+		if uid then
+			local ownerPlr = Players:GetPlayerByUserId(uid)
+			claimedOwners[i] = {
+				userId = uid,
+				name = ownerPlr and ownerPlr.DisplayName or "Player",
+			}
+		end
+	end
 	GardenSync:FireClient(player, {
 		seeds = pdata.seeds,
 		plants = pdata.plants,
+		pieces = pdata.pieces,
 		garden = pdata.garden,
 		bounds = pdata.garden and bedBounds(pdata.garden) or nil,
 		unlocked = computeUnlocked(pdata),
 		claimedGardens = claimedStatus,
+		claimedOwners = claimedOwners,
+		justClaimed = extraFlags and extraFlags.justClaimed or nil,
 		devMode = pdata.devMode == true,
 	})
 	refreshPlantVisuals(player)
 end
 
-local function broadcastClaims()
+local function broadcastClaims(justClaimedPlayer, justClaimedIndex)
 	for _, p in ipairs(Players:GetPlayers()) do
-		if DATA[p.UserId] then syncToClient(p) end
+		if DATA[p.UserId] then
+			if justClaimedPlayer and p == justClaimedPlayer and justClaimedIndex then
+				syncToClient(p, { justClaimed = justClaimedIndex })
+			else
+				syncToClient(p)
+			end
+		end
 	end
 end
 
 -- ===== DataStore =====
 local function loadData(player)
 	local key = "u_" .. player.UserId
-	local ok, result = pcall(function() return store:GetAsync(key) end)
+	local ok, result
+	for try = 1, 4 do
+		ok, result = pcall(function() return store:GetAsync(key) end)
+		if ok or not player.Parent or try == 4 then break end
+		task.wait(try * 2)
+	end
+	if not player.Parent then return end
 	local d
+	if not ok then -- the real garden is still out there: play with an empty one, but never save anything this visit
+		warn("[GardenService] could not load the garden of " .. player.UserId .. ": " .. tostring(result))
+		player:SetAttribute("SaveOff", true) -- gold and quests stop saving too, so nothing is paid for seeds that are not kept
+	end
 	if ok and type(result) == "table" then
 		result.seeds = result.seeds or {}
 		result.plants = result.plants or {}
+		result.packs = result.packs or {} -- packs that are not opened yet: rarity -> how many
+		result.pieces = result.pieces or {} -- pieces of seeds: plant -> how many
+		result.garden = nil -- Always require choosing a garden on join/rejoin
+		local seenIds = {}
+		for _, pl in ipairs(result.plants) do
+			if not pl.id or seenIds[pl.id] then
+				pl.id = makePlantId(player.UserId)
+			end
+			seenIds[pl.id] = true
+		end
 		d = result
 	else
 		d = defaultData()
@@ -383,21 +600,34 @@ end
 
 local function saveData(player)
 	local pdata = DATA[player.UserId]
-	if not pdata then return end
+	if not pdata or player:GetAttribute("SaveOff") then return end
 	-- If the player is in Dev Mode, persist their real pre-dev snapshot instead of temporary testing items
-	local snap = DEV_SNAPSHOTS[player.UserId]
-	local toSave = snap and { seeds = snap.seeds, plants = snap.plants } or { seeds = pdata.seeds, plants = pdata.plants }
-	pcall(function() store:SetAsync("u_" .. player.UserId, toSave) end)
+	local real = DEV_SNAPSHOTS[player.UserId] or pdata
+	local toSave = { seeds = real.seeds, plants = real.plants, packs = real.packs, pieces = real.pieces }
+	local ok, err = pcall(function() store:SetAsync("u_" .. player.UserId, toSave) end)
+	if not ok then warn("[GardenService] could not save: " .. tostring(err)) end
 end
 
--- ===== Claim a garden =====
-local function claimGarden(player, index)
+local claimPrompts = {}
+
+local function refreshPromptStates()
+	for i = 1, NUM_GARDENS do
+		local cp = claimPrompts[i]
+		if cp then
+			cp.Enabled = (CLAIMED[i] == nil)
+		end
+	end
+end
+
+-- ===== Claim a garden (once per session; required on every rejoin) =====
+local function claimGarden(player, index, teleportToGate)
 	index = tonumber(index)
 	if not index or index < 1 or index > NUM_GARDENS or not GARDEN_BEDS[index] then return false end
-	if CLAIMED[index] and CLAIMED[index] ~= player.UserId then return false end
 	local pdata = DATA[player.UserId]
 	if not pdata then return false end
-	if pdata.garden and CLAIMED[pdata.garden] == player.UserId then CLAIMED[pdata.garden] = nil end
+	if pdata.garden ~= nil then return false end
+	if CLAIMED[index] ~= nil and CLAIMED[index] ~= player.UserId then return false end
+
 	CLAIMED[index] = player.UserId
 	pdata.garden = index
 	for _, pl in ipairs(pdata.plants) do
@@ -406,10 +636,76 @@ local function claimGarden(player, index)
 			pl.x, pl.z = nil, nil
 		end
 	end
+	refreshPromptStates()
+	if _G.QuestGarden then _G.QuestGarden(player) end
+
+	if teleportToGate then
+		local bed = GARDEN_BEDS[index]
+		local char = player.Character
+		if bed and char then
+			local gateZ = (SIGN_ANCHORS[index] and SIGN_ANCHORS[index].Position.Z) or bed.Position.Z
+			local gateX = (index <= 3) and -50.5 or 50.5
+			local topY = bed.Position.Y + bed.Size.Y * 0.5
+			local gatePos = Vector3.new(gateX, topY + 3.2, gateZ)
+			local lookTarget = Vector3.new(bed.Position.X, gatePos.Y, gateZ)
+			char:PivotTo(CFrame.lookAt(gatePos, lookTarget))
+		end
+	end
+
 	return true
 end
 
--- ===== Grant rolled seed (PackHandler calls this) =====
+-- Which garden a player owns and its soil bed (WildSeedService uses this)
+_G.GetPlayerGarden = function(player)
+	local pdata = DATA[player.UserId]
+	local index = pdata and pdata.garden
+	return index, index and GARDEN_BEDS[index]
+end
+
+-- The plants in it, only to read (QuestService). nil until the save is loaded
+_G.GetPlayerPlants = function(player)
+	local pdata = DATA[player.UserId]
+	return pdata and pdata.plants
+end
+
+-- ===== Seed packs and pieces of seeds (PackHandler, quests, hives and boss chests call these) =====
+_G.GetPlayerSeeds = function(player)
+	local pdata = DATA[player.UserId]
+	return pdata and pdata.seeds
+end
+_G.AddPack = function(player, rarity, n)
+	local pdata = DATA[player.UserId]
+	if not pdata or not Prog.PACKS[rarity] then return false end
+	pdata.packs[rarity] = (pdata.packs[rarity] or 0) + (n or 1)
+	syncToClient(player)
+	return true
+end
+_G.TakePack = function(player, rarity) -- also returns what is left
+	local pdata = DATA[player.UserId]
+	if not pdata or (pdata.packs[rarity] or 0) < 1 then return false end
+	pdata.packs[rarity] -= 1
+	if pdata.packs[rarity] < 1 then pdata.packs[rarity] = nil end
+	return true, pdata.packs
+end
+-- Enough pieces turn into seeds by themselves. The screen is not told yet: that would spoil what is in the pack (_G.SyncGarden)
+_G.AddPieces = function(player, plantName, n)
+	local pdata, info = DATA[player.UserId], Prog.PLANTS[plantName]
+	if not pdata or not info then return end
+	local before = pdata.pieces[plantName] or 0
+	local have = before + n
+	local seeds = have // info.pieces
+	have -= seeds * info.pieces
+	pdata.pieces[plantName] = have > 0 and have or nil
+	if seeds > 0 then pdata.seeds[plantName] = (pdata.seeds[plantName] or 0) + seeds end
+	return before, seeds
+end
+_G.HasNothingToPlant = function(player)
+	local pdata = DATA[player.UserId]
+	return pdata ~= nil and #pdata.plants == 0 and next(pdata.seeds) == nil
+end
+_G.SyncGarden = function(player) syncToClient(player) end
+
+-- ===== Grant a whole seed =====
 _G.GrantPlantSeed = function(player, plantName)
 	local pdata = DATA[player.UserId]
 	if not pdata or not Prog.PLANTS[plantName] then return end
@@ -444,22 +740,49 @@ PlantSeed.OnServerEvent:Connect(function(player, plantName, x, z)
 		pdata.seeds[plantName] = pdata.seeds[plantName] - 1
 		if pdata.seeds[plantName] <= 0 then pdata.seeds[plantName] = nil end
 	end
-	plantIdCounter += 1
 	local fx, fz = worldToFrac(pdata.garden, x, z)
 	local thresholds = Prog.getThresholds(plantName)
 	local initialGrowth = pdata.devMode and ((thresholds and thresholds[Prog.MAX_TIER]) or 999999) or 0
 	table.insert(pdata.plants, {
-		id = "p" .. plantIdCounter .. "_" .. player.UserId,
+		id = makePlantId(player.UserId),
 		plant = plantName,
 		growth = initialGrowth,
 		fx = fx,
 		fz = fz,
 	})
 	syncToClient(player)
+	if _G.QuestEvent then
+		_G.QuestEvent(player, "plant", 1, { rarity = Prog.PLANTS[plantName].rarity })
+		_G.QuestGarden(player)
+	end
 end)
 
--- ===== Helper to advance growth on a player's plants and sync if any stage unlocks =====
-local function advancePlayerPlants(player, secondsToAdd)
+-- ===== Active Plant Watering =====
+local function waterPlantForPlayer(player, plantId)
+	local pdata = DATA[player.UserId]
+	if not pdata or not pdata.garden then return end
+	if type(plantId) ~= "string" then return end
+	for _, pl in ipairs(pdata.plants) do
+		if pl.id == plantId then
+			local tier = Prog.tierForGrowth(pl.plant, pl.growth or 0)
+			if tier >= Prog.MAX_TIER then return end
+			if _G.QuestEvent and (pl.wateredLeft or 0) < WATER_DURATION * 0.5 then _G.QuestEvent(player, "water") end -- pouring over a wet plant does not count
+			pl.wateredLeft = WATER_DURATION
+			local wx, wz, topY = fracToWorld(pdata.garden, pl.fx, pl.fz)
+			if PlantVisuals.playWaterEffect then
+				PlantVisuals.playWaterEffect(Vector3.new(wx, topY, wz), tier)
+			end
+			refreshPlantVisuals(player)
+			syncToClient(player)
+			return
+		end
+	end
+end
+
+WaterPlant.OnServerEvent:Connect(waterPlantForPlayer)
+
+-- ===== Helper to advance growth on a player's plants (supports watering & weather multipliers) =====
+local function advancePlayerPlants(player, secondsToAdd, ignoreMultipliers)
 	local pdata = DATA[player.UserId]
 	if not pdata or #pdata.plants == 0 then return end
 
@@ -467,29 +790,49 @@ local function advancePlayerPlants(player, secondsToAdd)
 	for _, pl in ipairs(pdata.plants) do
 		local oldTier = Prog.tierForGrowth(pl.plant, pl.growth or 0)
 		if oldTier < Prog.MAX_TIER then
-			pl.growth = (pl.growth or 0) + secondsToAdd
+			local addSec = secondsToAdd
+			if not ignoreMultipliers then
+				local totalMult, _, autoWaters, pausesWaterDecay = getPlantEffectiveRate(pl.plant, pl.wateredLeft)
+				if autoWaters then
+					pl.wateredLeft = math.max(pl.wateredLeft or 0, 60)
+				end
+				addSec = secondsToAdd * totalMult
+				if (pl.wateredLeft or 0) > 0 and not autoWaters and not pausesWaterDecay then
+					pl.wateredLeft = math.max(0, pl.wateredLeft - secondsToAdd)
+				end
+			end
+			pl.growth = (pl.growth or 0) + addSec
 			local newTier = Prog.tierForGrowth(pl.plant, pl.growth)
 			if newTier > oldTier then
 				stageChanged = true
+				if _G.AddNectar and not pdata.devMode then -- a plant that reaches a new stage gives nectar
+					local fx, fz = pl.fx, pl.fz
+					local x, z, y = 0, 0, nil
+					if fx and pdata.garden then x, z, y = fracToWorld(pdata.garden, fx, fz) end
+					_G.AddNectar(player, Prog.stageNectar(pl.plant, newTier), "grow", y and Vector3.new(x, y + 2, z))
+				end
 			end
 		end
 	end
 
 	if stageChanged then
 		syncToClient(player)
+		if _G.QuestGarden then _G.QuestGarden(player) end
 	else
 		refreshPlantVisuals(player)
 	end
 end
 
--- ===== Combat time-reduction (each damage/kill shaves seconds off growing plants) =====
-_G.AddCombatGrowth = function(player, damage, isKill)
+-- ===== Combat time-reduction (much lower on mobs compared to players, boosted in weather biome) =====
+_G.AddCombatGrowth = function(player, damage, isKill, isPlayerVictim, weatherGrowthMult)
 	local pdata = DATA[player.UserId]
 	if not pdata or #pdata.plants == 0 then return end
-	local shavedSeconds = (damage or 0) * (Prog.TIME_REDUCTION_PER_DAMAGE or 0.5)
-		+ (isKill and (Prog.TIME_REDUCTION_PER_KILL or 20) or 0)
+	local dmgRate = isPlayerVictim and (Prog.TIME_REDUCTION_PER_DAMAGE_PLAYER or 0.60) or (Prog.TIME_REDUCTION_PER_DAMAGE_MOB or 0.10)
+	local killRate = isPlayerVictim and (Prog.TIME_REDUCTION_PER_KILL_PLAYER or 30) or (Prog.TIME_REDUCTION_PER_KILL_MOB or 4)
+	local mult = weatherGrowthMult or 1.0
+	local shavedSeconds = ((damage or 0) * dmgRate + (isKill and killRate or 0)) * mult
 	if shavedSeconds > 0 then
-		advancePlayerPlants(player, shavedSeconds)
+		advancePlayerPlants(player, shavedSeconds, true)
 	end
 end
 
@@ -509,21 +852,22 @@ RequestGarden.OnServerEvent:Connect(function(player)
 	syncToClient(player)
 end)
 
-ClaimGarden.OnServerEvent:Connect(function(player, index)
-	if claimGarden(player, index) then
-		broadcastClaims()
+ClaimGarden.OnServerEvent:Connect(function(player, index, fromModal)
+	local idx = tonumber(index)
+	if idx and claimGarden(player, idx, fromModal == true) then
+		broadcastClaims(player, idx)
 	end
 end)
 
 -- ===== Developer Testing Mode Toggle =====
--- Switches between full Dev Mode (all abilities unlocked, $999,999 Nectar, 10x of every seed, max-stage plants)
+-- Switches between full Dev Mode (all abilities unlocked, $999,999 gold, 10x of every seed, max-stage plants)
 -- and Regular Mode (restores exact normal player money, seeds, plants, and stage locks).
 ToggleDevMode.OnServerEvent:Connect(function(player)
 	local pdata = DATA[player.UserId]
 	if not pdata then return end
 
 	local ls = player:FindFirstChild("leaderstats")
-	local nectar = ls and ls:FindFirstChild("Nectar")
+	local nectar = ls and ls:FindFirstChild("Gold")
 
 	if not pdata.devMode then
 		-- Snapshot normal player state before entering Dev Mode
@@ -531,9 +875,12 @@ ToggleDevMode.OnServerEvent:Connect(function(player)
 			nectar = nectar and nectar.Value or 150,
 			seeds = deepCopy(pdata.seeds or {}),
 			plants = deepCopy(pdata.plants or {}),
+			packs = deepCopy(pdata.packs),
+			pieces = deepCopy(pdata.pieces),
 			savedAt = tick(),
 		}
 		pdata.devMode = true
+		player:SetAttribute("RealGold", nectar and nectar.Value or 150) -- what gets saved while the play money is out (LeaderstatsHandler)
 		player:SetAttribute("DevMode", true)
 
 		if nectar then
@@ -545,6 +892,8 @@ ToggleDevMode.OnServerEvent:Connect(function(player)
 		for plantName, _ in pairs(Prog.PLANTS) do
 			pdata.seeds[plantName] = 10
 		end
+		pdata.packs, pdata.pieces = {}, {}
+		for _, rarity in ipairs(Prog.PACK_ORDER) do pdata.packs[rarity] = 20 end
 
 		-- Max out growth on any currently planted plants to Stage 3
 		for _, pl in ipairs(pdata.plants) do
@@ -560,9 +909,9 @@ ToggleDevMode.OnServerEvent:Connect(function(player)
 
 		if snap then
 			if nectar then
-				nectar.Value = snap.nectar
+				nectar.Value = player:GetAttribute("RealGold") or snap.nectar
 			end
-			pdata.seeds = snap.seeds or {}
+			pdata.seeds, pdata.packs, pdata.pieces = snap.seeds or {}, snap.packs, snap.pieces
 			local elapsed = math.max(0, math.floor(tick() - (snap.savedAt or tick())))
 			pdata.plants = snap.plants or {}
 			for _, pl in ipairs(pdata.plants) do
@@ -574,43 +923,41 @@ ToggleDevMode.OnServerEvent:Connect(function(player)
 	syncToClient(player)
 end)
 
--- Claim ProximityPrompts on each garden bed
-local claimPrompts = {}
+-- Claim ProximityPrompts mounted at each garden's open gate ClaimAnchor
 do
 	for i = 1, NUM_GARDENS do
 		local bed = GARDEN_BEDS[i]
 		if bed then
-			local oldCp = bed:FindFirstChild("ClaimPrompt")
+			local oldBedCp = bed:FindFirstChild("ClaimPrompt")
+			if oldBedCp then oldBedCp:Destroy() end
+		end
+		local anchor = CLAIM_ANCHORS[i]
+		if anchor then
+			local oldCp = anchor:FindFirstChild("ClaimPrompt")
 			if oldCp then oldCp:Destroy() end
 			local cp = Instance.new("ProximityPrompt")
 			cp.Name = "ClaimPrompt"
-			cp.ActionText = "Claim this garden"
-			cp.ObjectText = "Garden " .. i
+			cp.ActionText = "Claim Garden " .. i
+			cp.ObjectText = "Garden #" .. i
 			cp.KeyboardKeyCode = Enum.KeyCode.E
-			cp.HoldDuration = 0.3
-			cp.MaxActivationDistance = 16
+			cp.HoldDuration = 0.2
+			cp.MaxActivationDistance = 18
 			cp.RequiresLineOfSight = false
+			cp.Style = Enum.ProximityPromptStyle.Custom
 			cp:SetAttribute("GardenIndex", i)
-			cp.Parent = bed
+			cp.Parent = anchor
 			claimPrompts[i] = cp
 		end
 	end
+	refreshPromptStates()
 end
 
 -- ===== Lifecycle =====
 local function setup(player)
 	loadData(player)
+	if not player.Parent then return end
 	task.wait(0.4)
-	-- Automatically claim the first available garden on join so the player can plant immediately
-	local pdata = DATA[player.UserId]
-	if pdata and not pdata.garden then
-		for i = 1, NUM_GARDENS do
-			if GARDEN_BEDS[i] and not CLAIMED[i] then
-				claimGarden(player, i)
-				break
-			end
-		end
-	end
+	-- Do NOT auto-claim: every joining/rejoining player chooses their own open garden plot.
 	broadcastClaims()
 end
 Players.PlayerAdded:Connect(setup)
@@ -619,8 +966,10 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(setup, p) end
 Players.PlayerRemoving:Connect(function(player)
 	saveData(player)
 	local pdata = DATA[player.UserId]
+	local freedGarden = false
 	if pdata and pdata.garden and CLAIMED[pdata.garden] == player.UserId then
 		CLAIMED[pdata.garden] = nil
+		freedGarden = true
 	end
 	for id, entry in pairs(plantModels) do
 		if entry.owner == player.UserId then
@@ -630,6 +979,10 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 	DATA[player.UserId] = nil
 	DEV_SNAPSHOTS[player.UserId] = nil
+	if freedGarden then
+		refreshPromptStates()
+		broadcastClaims()
+	end
 end)
 game:BindToClose(function() for _, p in ipairs(Players:GetPlayers()) do saveData(p) end end)
 task.spawn(function() while true do task.wait(120); for _, p in ipairs(Players:GetPlayers()) do saveData(p) end end end)
@@ -638,8 +991,15 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 	if prompt.Name == "ClaimPrompt" then
 		local idx = prompt:GetAttribute("GardenIndex")
-		if idx and claimGarden(player, idx) then broadcastClaims() end
+		if idx and claimGarden(player, idx, false) then
+			broadcastClaims(player, idx)
+		end
+	elseif prompt.Name == "WaterPrompt" then
+		if prompt:GetAttribute("OwnerUserId") == player.UserId then
+			local plantId = prompt:GetAttribute("PlantId")
+			waterPlantForPlayer(player, plantId)
+		end
 	end
 end)
 
-print("GardenService v3 loaded!")
+print("GardenService v5 loaded (Active Watering & Weather Boosts)!")

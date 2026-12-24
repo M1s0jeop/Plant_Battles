@@ -1,55 +1,62 @@
--- AcidPuddleClient: spit a corrosive acid puddle where you aim.
-
+-- AcidPuddleClient: the key of Digestive Dissolve. First press: spit the acid where you aim. Second press: the trap snaps shut early.
+-- The rules are in AcidPuddleHandler, everything you see in TrapMoves.
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local AcidSpit = RS:WaitForChild("Abilities"):WaitForChild("AcidSpit")
+local Moves = require(RS:WaitForChild("TrapMoves"))
+local Aim = require(RS:WaitForChild("BananaMoves")).aim
 
-local player = game:GetService("Players").LocalPlayer
 local char = script.Parent
-local camera = workspace.CurrentCamera
+local COOLDOWN, MAX_RANGE = 9, 70 -- like in AcidPuddleHandler
+local OPEN_FROM, OPEN_TO = 1, 6.45 -- between these moments after landing the key closes the trap
+local FLY_SPEED, FLY_MIN, FLY_MAX = 95, 0.32, 0.7
+local lastUsed, landsAt, closed = -COOLDOWN, 0, true
 
-local Abilities = RS:WaitForChild("Abilities")
-local AcidSpit = Abilities:WaitForChild("AcidSpit")
-
-local COOLDOWN = 9
-local lastUsed = -COOLDOWN
-
-local SLOT_KEYCODES = {
-	[1] = Enum.KeyCode.Q,
-	[2] = Enum.KeyCode.E,
-	[3] = Enum.KeyCode.R,
-	[4] = Enum.KeyCode.F
-}
-local function getMyKey()
-	if _G.EquippedAbilities then
-		for s, id in pairs(_G.EquippedAbilities) do
-			if id == "acid_puddle" then return SLOT_KEYCODES[s], s end
-		end
+local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
+local function myKey()
+	for slot, id in pairs(_G.EquippedAbilities or {}) do
+		if id == "acid_puddle" then return KEYS[slot] end
 	end
-	return nil, nil
+	return nil
+end
+local function canSnap()
+	local t = tick() - landsAt
+	return not closed and t >= OPEN_FROM and t <= OPEN_TO
 end
 
 RunService.Heartbeat:Connect(function()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns["acid_puddle"] = { lastUsed = lastUsed, cd = COOLDOWN }
+	_G.AbilityCooldowns["acid_puddle"] = { lastUsed = lastUsed, cd = COOLDOWN, stackText = canSnap() and "SNAP" or nil }
 end)
 
+local rp = RaycastParams.new()
+rp.FilterType = Enum.RaycastFilterType.Exclude
 UIS.InputBegan:Connect(function(input, processed)
-	if processed then return end
-	local myKey = getMyKey()
-	if not myKey or input.KeyCode ~= myKey then return end
-	if tick() - lastUsed < COOLDOWN then return end
-
+	local key = myKey()
+	if processed or not key or input.KeyCode ~= key then return end
+	if canSnap() then
+		closed = true
+		AcidSpit:FireServer()
+		return
+	end
 	local root = char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-	local mouse = UIS:GetMouseLocation()
-	local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = {char}
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, rp)
-	local targetPos = hit and hit.Position or (root.Position + Vector3.new(ray.Direction.X, 0, ray.Direction.Z).Unit * 30)
+	if tick() - lastUsed < COOLDOWN or not root or char:GetAttribute("FlytrapForm") == "dig" then return end
 
-	lastUsed = tick()
-	AcidSpit:FireServer(targetPos)
+	local at, kind = Aim(char)
+	local off = (at - root.Position) * Vector3.new(1, 0, 1)
+	local reach = kind == "sky" and 30 or math.min(off.Magnitude, MAX_RANGE)
+	if off.Magnitude < 0.5 then off = root.CFrame.LookVector * Vector3.new(1, 0, 1) end
+	local spot = root.Position + off.Unit * reach
+	spot = Vector3.new(spot.X, kind == "sky" and root.Position.Y or at.Y, spot.Z)
+	local skip = require(RS.CombatTargets).getModels()
+	skip[#skip + 1] = char
+	rp.FilterDescendantsInstances = skip
+	local hit = workspace:Raycast(spot + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), rp)
+	local center = Vector3.new(spot.X, hit and hit.Position.Y or spot.Y, spot.Z)
+	local flight = math.clamp((center - root.Position).Magnitude / FLY_SPEED, FLY_MIN, FLY_MAX)
+
+	lastUsed, landsAt, closed = tick(), tick() + flight, false
+	AcidSpit:FireServer(spot)
+	Moves.spew(char, center, flight)
 end)

@@ -1,12 +1,14 @@
 -- VineCageHandler: grows a circular vine cage in front of the caster.
--- Anyone inside is trapped; trying to escape damages them and knocks them back in.
+-- Anyone inside (players, Dummies, or ActiveMobs) is trapped; trying to escape damages them and knocks them back in.
 
+local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 
 local VineCage = RS.Abilities:WaitForChild("VineCage")
+local VineFX = RS.Abilities:WaitForChild("VineFX") -- the vines everybody sees are drawn by VineMoves; the bars below are only the walls
 
 -- Config
 local CAGE_RADIUS = 11
@@ -24,9 +26,44 @@ local COOLDOWN = 8
 
 local lastUsed = {}
 
+local function getLivingModels(casterChar)
+	local results = {}
+	local seen = {}
+
+	local function collect(container)
+		if not container then return end
+		for _, model in ipairs(container:GetChildren()) do
+			if model:IsA("Model") and model ~= casterChar and model.Name ~= "Gardener" and not model:GetAttribute("PvPSafe") and not seen[model] then
+				seen[model] = true
+				local root = model:FindFirstChild("HumanoidRootPart")
+				local human = model:FindFirstChildOfClass("Humanoid")
+				if root and human and human.Health > 0 then
+					table.insert(results, { model = model, root = root, human = human })
+				end
+			end
+		end
+	end
+
+	collect(workspace)
+	local mapFolder = workspace:FindFirstChild("Map")
+	collect(mapFolder and mapFolder:FindFirstChild("ActiveMobs"))
+
+	return results
+end
+
 local function getGroundY(pos, ignore)
+	local ignoreList = {}
+	for _, inst in ipairs(ignore) do
+		table.insert(ignoreList, inst)
+	end
+	local mapFolder = workspace:FindFirstChild("Map")
+	local activeMobs = mapFolder and mapFolder:FindFirstChild("ActiveMobs")
+	if activeMobs then
+		table.insert(ignoreList, activeMobs)
+	end
+
 	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = ignore
+	rp.FilterDescendantsInstances = ignoreList
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local result = workspace:Raycast(pos + Vector3.new(0, 10, 0), Vector3.new(0, -60, 0), rp)
 	if result then return result.Position.Y end
@@ -42,6 +79,8 @@ local function makeBar(center, angle, groundY, folder)
 	bar.Shape = Enum.PartType.Cylinder
 	bar.Material = Enum.Material.Grass
 	bar.Color = Color3.fromRGB(45, 140, 45)
+	bar.Transparency = 1
+	bar.CastShadow = false
 	bar.Anchored = true
 	bar.CanCollide = true
 	bar.CanQuery = false
@@ -89,6 +128,7 @@ VineCage.OnServerEvent:Connect(function(caster)
 	local folder = Instance.new("Folder")
 	folder.Name = "VineCage_" .. caster.Name
 	folder.Parent = workspace
+	VineFX:FireAllClients("cage", casterChar, { center = center, from = casterRoot.Position, start = workspace:GetServerTimeNow(), skin = require(game:GetService("ReplicatedStorage"):WaitForChild("PlantSkins")).of(casterChar, "Vine Plant") })
 
 	local cageAlive = true
 
@@ -114,18 +154,21 @@ VineCage.OnServerEvent:Connect(function(caster)
 
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if not cageAlive then conn:Disconnect() return end
-		for _, model in ipairs(workspace:GetChildren()) do
-			if model == casterChar or not model:IsA("Model") then continue end
-			local root = model:FindFirstChild("HumanoidRootPart")
-			local human = model:FindFirstChildOfClass("Humanoid")
-			if not root or not human or human.Health <= 0 then continue end
+		if not cageAlive then
+			conn:Disconnect()
+			return
+		end
 
+		for _, entry in ipairs(getLivingModels(casterChar)) do
+			local model = entry.model
+			local root = entry.root
+			local human = entry.human
 			local dist = horizontalDist(root.Position, center)
 
 			-- Anyone who steps inside becomes trapped
 			if not trapped[model] and dist < innerRadius - 0.5 and root.Position.Y < center.Y + BAR_HEIGHT then
 				trapped[model] = true
+				model:SetAttribute("VineCaged", true)
 			end
 
 			if trapped[model] then
@@ -153,11 +196,29 @@ VineCage.OnServerEvent:Connect(function(caster)
 						if pushDir.Magnitude > 0.01 then pushDir = pushDir.Unit end
 					end
 
-					local bv = Instance.new("BodyVelocity")
-					bv.Velocity = pushDir * PUSHBACK_FORCE
-					bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-					bv.Parent = root
-					Debris:AddItem(bv, 0.2)
+					if not root.Anchored then
+						local bv = Instance.new("BodyVelocity")
+						bv.Velocity = pushDir * PUSHBACK_FORCE
+						bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+						bv.Parent = root
+						Debris:AddItem(bv, 0.2)
+					end
+
+					-- Force NPCs/mobs to stay confined inside the cage perimeter
+					if Players:GetPlayerFromCharacter(model) == nil then
+						human:MoveTo(Vector3.new(center.X, root.Position.Y, center.Z))
+						if dist > innerRadius + 0.5 and not root.Anchored then
+							local outVec = Vector3.new(root.Position.X - center.X, 0, root.Position.Z - center.Z)
+							local outDir = (outVec.Magnitude > 0.01) and outVec.Unit or Vector3.new(1, 0, 0)
+							local clampRadius = innerRadius - 0.5
+							root.CFrame = CFrame.new(
+								center.X + outDir.X * clampRadius,
+								root.Position.Y,
+								center.Z + outDir.Z * clampRadius
+							) * root.CFrame.Rotation
+							root.AssemblyLinearVelocity = Vector3.zero
+						end
+					end
 				end
 			end
 		end
@@ -167,6 +228,11 @@ VineCage.OnServerEvent:Connect(function(caster)
 	local formingTime = NUM_BARS * GROW_INTERVAL + BAR_GROW_TIME
 	task.delay(formingTime + CAGE_LIFETIME, function()
 		cageAlive = false
+		for model in pairs(trapped) do
+			if model and model.Parent then
+				model:SetAttribute("VineCaged", nil)
+			end
+		end
 		for _, bar in ipairs(folder:GetChildren()) do
 			if bar:IsA("BasePart") then
 				bar.CanCollide = false

@@ -1,7 +1,6 @@
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
@@ -13,7 +12,8 @@ local Abilities = RS:WaitForChild("Abilities")
 local FireGrapple = Abilities:WaitForChild("FireGrapple")
 local GrappleDecision = Abilities:WaitForChild("GrappleDecision")
 local GrappleHit = Abilities:WaitForChild("GrappleHit")
-local PullDummy = Abilities:WaitForChild("PullDummy")
+local VineRemote = Abilities:WaitForChild("VineFX")
+local Vines = require(RS:WaitForChild("VineMoves")) -- draws the vine and moves the body
 
 local COOLDOWN = 3
 local MAX_RANGE = 120
@@ -88,7 +88,7 @@ local function getCenterRay()
 end
 
 RunService.RenderStepped:Connect(function()
-    if crossGui then crossGui.Enabled = true end
+    if crossGui then crossGui.Enabled = not player:GetAttribute("InScene") end -- not over a boss film
 
     local ray = getCenterRay()
     local rp = RaycastParams.new()
@@ -99,7 +99,8 @@ RunService.RenderStepped:Connect(function()
         dot.BackgroundColor3 = Color3.fromRGB(255,60,60); ringStroke.Transparency = 1; return
     end
     local hitModel = res.Instance:FindFirstAncestorOfClass("Model")
-    local isEnemy = hitModel and hitModel ~= char and hitModel:FindFirstChildOfClass("Humanoid")
+    local hitHum = hitModel and hitModel:FindFirstChildOfClass("Humanoid")
+    local isEnemy = hitModel and hitModel ~= char and hitModel.Name ~= "Gardener" and hitHum and hitHum.Health > 0
     if isEnemy then
         hBar.BackgroundColor3 = Color3.fromRGB(255,220,0); vBar.BackgroundColor3 = Color3.fromRGB(255,220,0)
         dot.BackgroundColor3 = Color3.fromRGB(255,220,0)
@@ -111,45 +112,10 @@ RunService.RenderStepped:Connect(function()
 end)
 
 
-local vineBeam, va0, va1 = nil, nil, nil
-local function showVineBeam(fromRoot, toParent, toWorldPos)
-    if va0 then va0:Destroy() end; if va1 then va1:Destroy() end
-    if vineBeam then vineBeam:Destroy() end
-    va0 = Instance.new("Attachment"); va0.Parent = fromRoot
-    va1 = Instance.new("Attachment")
-    if toParent then va1.Parent = toParent
-    else va1.WorldPosition = toWorldPos; va1.Parent = workspace.Terrain end
-    vineBeam = Instance.new("Beam")
-    vineBeam.Attachment0 = va0; vineBeam.Attachment1 = va1
-    vineBeam.Color = ColorSequence.new(Color3.fromRGB(34,200,34))
-    vineBeam.Width0 = 0.2; vineBeam.Width1 = 0.05; vineBeam.Segments = 25
-    vineBeam.CurveSize0 = 1.5; vineBeam.CurveSize1 = 1.5
-    vineBeam.FaceCamera = true; vineBeam.LightEmission = 0.9; vineBeam.Parent = workspace
-end
-local function clearVineBeam()
-    if vineBeam then vineBeam:Destroy(); vineBeam = nil end
-    if va0 then va0:Destroy(); va0 = nil end
-    if va1 then va1:Destroy(); va1 = nil end
-end
-
-local function createRootVisual(targetRoot)
-    local parts = {}
-    local ring = Instance.new("Part"); ring.Size = Vector3.new(4,0.2,4)
-    ring.Shape = Enum.PartType.Cylinder
-    ring.CFrame = targetRoot.CFrame * CFrame.new(0,-2.5,0) * CFrame.Angles(0,0,math.pi/2)
-    ring.Anchored = true; ring.CanCollide = false
-    ring.BrickColor = BrickColor.new("Bright green"); ring.Material = Enum.Material.Neon
-    ring.Transparency = 0.3; ring.Parent = workspace; table.insert(parts, ring)
-    for _, off in ipairs({Vector3.new(1.5,0,0),Vector3.new(-1.5,0,0),Vector3.new(0,0,1.5),Vector3.new(0,0,-1.5)}) do
-        local v = Instance.new("Part"); v.Size = Vector3.new(0.2,3,0.2)
-        v.CFrame = targetRoot.CFrame * CFrame.new(off); v.Anchored = true; v.CanCollide = false
-        v.BrickColor = BrickColor.new("Bright green"); v.Material = Enum.Material.Neon
-        v.Transparency = 0.2; v.Parent = workspace; table.insert(parts, v)
-    end
-    return parts
-end
-local function removeRootVisual(parts)
-    for _, p in ipairs(parts) do if p and p.Parent then p:Destroy() end end
+-- the dash looks where it goes
+local function face(pos)
+    local d = (pos - humanoidRoot.Position) * Vector3.new(1, 0, 1)
+    if d.Magnitude > 1 then humanoidRoot.CFrame = CFrame.lookAt(humanoidRoot.Position, humanoidRoot.Position + d) end
 end
 
 local function safeDash(startPos, endPos, speed, onDone)
@@ -208,23 +174,23 @@ UIS.InputBegan:Connect(function(input, processed)
         if not result then return end
 
         local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
-        local isChar = hitModel and hitModel ~= char
-            and hitModel:FindFirstChildOfClass("Humanoid")
+        local hitHum = hitModel and hitModel:FindFirstChildOfClass("Humanoid")
+        local isChar = hitModel and hitModel ~= char and hitModel.Name ~= "Gardener"
+            and hitHum and hitHum.Health > 0
             and hitModel:FindFirstChild("HumanoidRootPart")
 
         lastUsed = tick()
 
         if isChar then
             local targetRoot = hitModel:FindFirstChild("HumanoidRootPart")
-            local targetHuman = hitModel:FindFirstChildOfClass("Humanoid")
+            local targetHuman = hitHum
             local hitPlayer = Players:GetPlayerFromCharacter(hitModel)
 
-            showVineBeam(humanoidRoot, targetRoot, nil)
-            targetHuman.WalkSpeed = 0; targetHuman.JumpPower = 0
-            local rootParts = createRootVisual(targetRoot)
-            if hitPlayer then FireGrapple:FireServer(hitPlayer) end
+            Vines.grapple(char, { model = hitModel, root = targetRoot })
+            FireGrapple:FireServer(hitPlayer or hitModel)
 
             grappleState.active = true
+            _G.GrappleActive = true
             grappleState.targetModel = hitModel
 
             local cleanupDone = false
@@ -232,33 +198,34 @@ UIS.InputBegan:Connect(function(input, processed)
                 if cleanupDone then return end
                 cleanupDone = true
                 grappleState.active = false
+                _G.GrappleActive = false
                 grappleState.targetModel = nil
-                clearVineBeam()
-                if targetHuman and targetHuman.Parent then
-                    targetHuman.WalkSpeed = 16; targetHuman.JumpPower = 50
+                Vines.release(char, not skipPull and decision or nil)
+                if skipPull then
+                    GrappleDecision:FireServer("CANCEL")
+                    return
                 end
-                removeRootVisual(rootParts)
-                if skipPull then return end
 
                 if decision == "LEFT" then
                     local dir = (targetRoot.Position - humanoidRoot.Position).Unit
+                    face(targetRoot.Position)
                     grappleState.dashing = hitModel -- combo window: CoconutClient reads this mid-dash
                     safeDash(humanoidRoot.Position, targetRoot.Position - dir*4 + Vector3.new(0,2,0), DASH_SPEED, function()
                         grappleState.dashing = false
                     end)
-                    if hitPlayer then GrappleDecision:FireServer("LEFT") end
+                    GrappleDecision:FireServer("LEFT")
                 elseif decision == "RIGHT" then
                     if targetHuman and targetHuman.Health > 0 and targetRoot.Parent then
                         grappleState.pulling = hitModel -- combo window: CoconutClient reads this during the pull
                         task.delay(0.8, function()
                             if grappleState.pulling == hitModel then grappleState.pulling = false end
                         end)
-                        if hitPlayer then
-                            GrappleDecision:FireServer("RIGHT")
-                        else
-                            PullDummy:FireServer(hitModel)
-                        end
+                        GrappleDecision:FireServer("RIGHT")
+                    else
+                        GrappleDecision:FireServer("CANCEL")
                     end
+                else
+                    GrappleDecision:FireServer("TIMEOUT")
                 end
             end
 
@@ -267,11 +234,17 @@ UIS.InputBegan:Connect(function(input, processed)
 
         else
             local hitPos = result.Position
-            showVineBeam(humanoidRoot, nil, hitPos)
+            Vines.grapple(char, { point = hitPos, normal = result.Normal })
+            VineRemote:FireServer("ground", hitPos, result.Normal)
             grappleState.terrainDash = true -- separate flag: dashing is reserved for enemy targets (combo)
-            safeDash(humanoidRoot.Position, hitPos + Vector3.new(0,3,0), DASH_SPEED, function()
-                clearVineBeam()
-                grappleState.terrainDash = false
+            -- the pull starts when the claw bites, a moment after the throw
+            task.delay(Vines.flight(humanoidRoot.Position, hitPos), function()
+                if not humanoidRoot.Parent then return end
+                Vines.release(char, "LEFT")
+                face(hitPos)
+                safeDash(humanoidRoot.Position, hitPos + Vector3.new(0,3,0), DASH_SPEED, function()
+                    grappleState.terrainDash = false
+                end)
             end)
         end
     end

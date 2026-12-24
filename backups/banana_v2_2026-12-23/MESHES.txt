@@ -1,0 +1,2 @@
+Old smooth banana meshes (before the origami version), in ReplicatedStorage.AbilityAssets:
+bnBoard 77528497545293  bnRang 137200950435919  bnStrip 70670026200700  bnStem 130208065764374  bnSlice 75256588177007

@@ -10,15 +10,29 @@ local invBtn = sidebar:WaitForChild("InvBtn")
 
 local currentWindow = nil
 
-local tweenInfoPop = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local tweenInfoClose = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local tweenInfoPop = TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local tweenInfoClose = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+local function getScale(win)
+    local sc = win:FindFirstChild("ShopScale") or win:FindFirstChildOfClass("UIScale")
+    if not sc then
+        sc = Instance.new("UIScale")
+        sc.Name = "ShopScale"
+        sc.Parent = win
+    end
+    return sc, win:GetAttribute("TargetScale") or 1
+end
 
 local function closeWindow(win)
     if not win then return end
-    local tw = TweenService:Create(win, tweenInfoClose, {Size = UDim2.new(0, 0, 0, 0)})
+    local sc, target = getScale(win)
+    local tw = TweenService:Create(sc, tweenInfoClose, { Scale = target * 0.65 })
     tw:Play()
     tw.Completed:Connect(function()
-        if currentWindow ~= win then win.Visible = false end
+        if currentWindow ~= win then
+            win.Visible = false
+            sc.Scale = target
+        end
     end)
     if currentWindow == win then currentWindow = nil end
 end
@@ -31,10 +45,11 @@ local function openWindow(win)
     if currentWindow then
         closeWindow(currentWindow)
     end
-    
-    win.Size = UDim2.new(0, 0, 0, 0)
+
+    local sc, target = getScale(win)
+    sc.Scale = target * 0.65
     win.Visible = true
-    TweenService:Create(win, tweenInfoPop, {Size = UDim2.new(0, 520, 0, 360)}):Play()
+    TweenService:Create(sc, tweenInfoPop, { Scale = target }):Play()
     currentWindow = win
 end
 
@@ -50,23 +65,11 @@ _G.CloseShopWindow = function()
 end
 
 shopBtn.MouseButton1Click:Connect(function() openWindow(shopWin) end)
-invBtn.MouseButton1Click:Connect(function() 
-    if _G.ToggleAbilityMenu then 
-        _G.ToggleAbilityMenu() 
-    end 
+invBtn.MouseButton1Click:Connect(function()
+    if _G.ToggleAbilityMenu then
+        _G.ToggleAbilityMenu()
+    end
 end)
-        
 
 shopWin.Header.CloseBtn.MouseButton1Click:Connect(function() closeWindow(shopWin) end)
 invWin.Header.CloseBtn.MouseButton1Click:Connect(function() closeWindow(invWin) end)
-
-for _, btn in ipairs(sidebar:GetChildren()) do
-    if btn:IsA("ImageButton") then
-        btn.MouseEnter:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.1), {Size = UDim2.new(0, 75, 0, 75)}):Play()
-        end)
-        btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.1), {Size = UDim2.new(0, 70, 0, 70)}):Play()
-        end)
-    end
-end

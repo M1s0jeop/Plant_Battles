@@ -1,212 +1,115 @@
--- WalnutHandler: place a walnut wall in front of you (PvZ Garden Warfare style).
--- 2 big nuts on the sides (full body cover) + 2 small nuts in the middle
--- (bottom-half cover you can shoot over). Each nut is its own mini-unit with
--- 300 HP, its own healthbar, and crack stages. Because each nut has a Humanoid
--- and a HumanoidRootPart, ALL existing abilities damage them automatically.
-
+-- WalnutHandler: a wall of four walnuts in front of you. Two big ones on the sides (full cover), two small ones in the middle that you can shoot over.
+-- Each nut is a small unit of its own with a Humanoid and a HumanoidRootPart, so every ability hurts it by itself.
+-- Only the rules are here (numbers in NutRules). The body is invisible: every screen draws the nut on it (NutMoves finds it by its tag).
 local RS = game:GetService("ReplicatedStorage")
-local Debris = game:GetService("Debris")
-local TweenService = game:GetService("TweenService")
-
+local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
+local Rules = require(RS:WaitForChild("NutRules"))
 local Abilities = RS:WaitForChild("Abilities")
-local WalnutWall = Abilities:WaitForChild("WalnutWall")
+local WalnutWall, NutFX = Abilities:WaitForChild("WalnutWall"), Abilities:WaitForChild("NutFX")
+local WALL = Rules.WALL
+local BODY = RS:WaitForChild("AbilityAssets"):WaitForChild("ntBody")
+local lastUsed, walls = {}, {} -- [player]
 
--- Config
-local COOLDOWN = 15
-local NUT_HEALTH = 300
-local WALL_LIFETIME = 30      -- seconds before the wall crumbles on its own
-local WALL_DISTANCE = 5       -- studs in front of the caster
-local BIG_SIZE = Vector3.new(5, 8.5, 3)
-local SMALL_SIZE = Vector3.new(3.2, 4, 2.6)
-local HEALTHY = Color3.fromRGB(155, 110, 62)
-local CRACKED = Color3.fromRGB(122, 84, 46)
-local BROKEN = Color3.fromRGB(92, 60, 32)
-
-local lastUsed = {}
-local activeWalls = {} -- [player] = folder
-
-local function spawnChips(pos, count)
-	for i = 1, count do
-		local chip = Instance.new("Part")
-		local s = math.random(20, 50) * 0.01
-		chip.Size = Vector3.new(s, s, s)
-		chip.Color = CRACKED
-		chip.Material = Enum.Material.Wood
-		chip.CFrame = CFrame.new(pos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, math.random() * math.pi)
-		chip.AssemblyLinearVelocity = Vector3.new(math.random(-16, 16), math.random(8, 22), math.random(-16, 16))
-		chip.CanCollide = false
-		chip.CanQuery = false
-		chip.Parent = workspace
-		Debris:AddItem(chip, 1)
-		TweenService:Create(chip, TweenInfo.new(1), {Transparency = 1}):Play()
-	end
-end
-
-local function makeHealthbar(nutPart, hum)
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "NutHealth"
-	bb.Size = UDim2.new(0, 80, 0, 14)
-	bb.StudsOffsetWorldSpace = Vector3.new(0, nutPart.Size.Y / 2 + 1.2, 0)
-	bb.AlwaysOnTop = false
-	bb.MaxDistance = 120
-	bb.Parent = nutPart
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.new(1, 0, 1, 0)
-	bg.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-	bg.BackgroundTransparency = 0.25
-	bg.BorderSizePixel = 0
-	bg.Parent = bb
-	Instance.new("UICorner", bg).CornerRadius = UDim.new(0, 4)
-
-	local fill = Instance.new("Frame")
-	fill.Name = "Fill"
-	fill.Size = UDim2.new(1, -4, 1, -4)
-	fill.Position = UDim2.new(0, 2, 0, 2)
-	fill.BackgroundColor3 = Color3.fromRGB(80, 200, 60)
-	fill.BorderSizePixel = 0
-	fill.Parent = bg
-	Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 3)
-
+local function bar(nut, hum)
+	local gui = Instance.new("BillboardGui")
+	gui.Name, gui.Size, gui.StudsOffsetWorldSpace, gui.MaxDistance = "NutHealth", UDim2.fromOffset(80, 14), Vector3.new(0, nut.Size.Y / 2 + 1.3, 0), 120
+	local back, fill, line = Instance.new("Frame"), Instance.new("Frame"), Instance.new("UIStroke")
+	back.Size, back.BackgroundColor3, back.BorderSizePixel = UDim2.new(1, -6, 1, -6), Color3.fromRGB(66, 42, 26), 0
+	back.Position = UDim2.fromOffset(3, 3)
+	line.Thickness, line.Color, line.Parent = 2.5, Color3.fromRGB(28, 22, 34), back
+	Instance.new("UICorner", back).CornerRadius = UDim.new(0, 5)
+	fill.Name, fill.Size, fill.BorderSizePixel, fill.BackgroundColor3, fill.Parent = "Fill", UDim2.fromScale(1, 1), 0, Color3.fromRGB(102, 224, 92), back
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 5)
+	back.Parent = gui
+	gui.Parent = nut
 	hum.HealthChanged:Connect(function(h)
-		local frac = math.clamp(h / NUT_HEALTH, 0, 1)
-		fill.Size = UDim2.new(frac, -4, 1, -4)
-		fill.BackgroundColor3 = frac > 0.5 and Color3.fromRGB(80, 200, 60)
-			or frac > 0.25 and Color3.fromRGB(230, 180, 40)
-			or Color3.fromRGB(220, 60, 40)
+		local k = math.clamp(h / WALL.health, 0, 1)
+		fill.Size = UDim2.fromScale(k, 1)
+		fill.BackgroundColor3 = k > 0.5 and Color3.fromRGB(102, 224, 92) or k > 0.25 and Color3.fromRGB(255, 196, 60) or Color3.fromRGB(240, 82, 62)
 	end)
 end
-
-local function makeNut(position, size, name)
+local function makeNut(cf, size, name, order, shadow)
 	local model = Instance.new("Model")
 	model.Name = name
-
-	local nut = Instance.new("Part")
-	nut.Name = "HumanoidRootPart" -- so every ability's generic target check finds it
-	nut.Shape = Enum.PartType.Ball
-	nut.Size = size
-	nut.Color = HEALTHY
-	nut.Material = Enum.Material.Wood
-	nut.Anchored = true
-	nut.CanCollide = true
-	nut.Position = position
+	local nut = BODY:Clone()
+	nut.Name = "HumanoidRootPart" -- so that every ability finds it
+	nut.Size, nut.CFrame, nut.Transparency = size, cf, 1
+	nut.Anchored, nut.CanCollide, nut.CanQuery, nut.CanTouch, nut.CastShadow = true, true, true, true, false
 	nut.Parent = model
-
-	-- vertical seam so it reads as a walnut
-	local seam = Instance.new("Part")
-	seam.Name = "Seam"
-	seam.Size = Vector3.new(0.25, size.Y * 0.92, size.Z * 0.85)
-	seam.Color = Color3.fromRGB(105, 70, 38)
-	seam.Material = Enum.Material.Wood
-	seam.Anchored = true
-	seam.CanCollide = false
-	seam.CanQuery = false
-	seam.Position = position
-	seam.Parent = model
-
-	local hum = Instance.new("Humanoid")
-	hum.MaxHealth = NUT_HEALTH
-	hum.Health = NUT_HEALTH
-	hum.RequiresNeck = false
-	hum.BreakJointsOnDeath = false
-	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- custom bar instead
-	hum.EvaluateStateMachine = false
-	hum.Parent = model
-
 	model.PrimaryPart = nut
-	makeHealthbar(nut, hum)
-
-	-- crack stages + crumble
-	local stage = 0
-	hum.HealthChanged:Connect(function(h)
-		local frac = h / NUT_HEALTH
-		if h <= 0 then
-			if model.Parent then
-				spawnChips(nut.Position, 10)
-				model:Destroy()
-			end
-		elseif frac <= 0.33 and stage < 2 then
-			stage = 2
-			nut.Color = BROKEN
-			spawnChips(nut.Position, 5)
-		elseif frac <= 0.66 and stage < 1 then
-			stage = 1
-			nut.Color = CRACKED
-			spawnChips(nut.Position, 3)
-		end
-	end)
-
+	model:SetAttribute("NutSize", size)
+	model:SetAttribute("Order", order)
+	model:SetAttribute("NutShadow", shadow or nil)
+	if not shadow then
+		local hum = Instance.new("Humanoid")
+		hum.MaxHealth, hum.Health = WALL.health, WALL.health
+		hum.RequiresNeck, hum.BreakJointsOnDeath, hum.EvaluateStateMachine = false, false, false
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.Parent = model
+		bar(nut, hum)
+		hum.HealthChanged:Connect(function(h)
+			if h > 0 or not model.Parent then return end
+			NutFX:FireAllClients("crumble", nut.CFrame, size, "broken")
+			model:Destroy()
+		end)
+	end
+	CollectionService:AddTag(model, "WalnutNut")
 	return model
 end
-
-local function getGroundY(pos, ignore)
-	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = ignore
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local result = workspace:Raycast(pos + Vector3.new(0, 8, 0), Vector3.new(0, -60, 0), rp)
-	if result then return result.Position.Y end
-	return pos.Y
+local function crumble(folder, shadow)
+	for _, m in ipairs(folder:GetChildren()) do
+		if m.PrimaryPart then NutFX:FireAllClients("crumble", m.PrimaryPart.CFrame, m.PrimaryPart.Size, "old", shadow) end
+	end
+	folder:Destroy()
+end
+local ray = RaycastParams.new()
+ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
+local function place(char, root, name, shadow)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
+	local right = Vector3.new(-look.Z, 0, look.X)
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	local skip = { char, workspace:FindFirstChild("ShadowClones") }
+	for _, p in ipairs(Players:GetPlayers()) do skip[#skip + 1] = p.Character end
+	ray.FilterDescendantsInstances = skip
+	for i, l in ipairs(Rules.LAYOUT) do
+		local size = WALL[l[2]]
+		local at = root.Position + look * WALL.ahead + right * l[1]
+		local hit = workspace:Raycast(at + Vector3.new(0, 8, 0), Vector3.new(0, -60, 0), ray)
+		at = Vector3.new(at.X, (hit and hit.Position.Y or at.Y - 3) + size.Y / 2 - 0.15, at.Z)
+		makeNut(CFrame.lookAt(at, at - look), size, l[2] == "big" and "WalnutBig" or "WalnutSmall", i, shadow).Parent = folder
+	end
+	folder.Parent = workspace
+	return folder
 end
 
-WalnutWall.OnServerEvent:Connect(function(caster)
-	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
-
-	local char = caster.Character
-	if not char then return end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
-
-	lastUsed[caster] = now
-
-	-- replacing your previous wall if it still stands
-	if activeWalls[caster] then activeWalls[caster]:Destroy() end
-
-	local look = root.CFrame.LookVector
-	local flatLook = Vector3.new(look.X, 0, look.Z)
-	if flatLook.Magnitude < 0.01 then flatLook = Vector3.new(0, 0, -1) end
-	flatLook = flatLook.Unit
-	local right = Vector3.new(-flatLook.Z, 0, flatLook.X)
-
-	local centerBase = root.Position + flatLook * WALL_DISTANCE
-
-	local folder = Instance.new("Folder")
-	folder.Name = "WalnutWall_" .. caster.Name
-	folder.Parent = workspace
-	activeWalls[caster] = folder
-
-	-- layout: [BIG] [small] [small] [BIG]
-	local layout = {
-		{offset = -(SMALL_SIZE.X + BIG_SIZE.X) / 2 - 0.2, size = BIG_SIZE, name = "WalnutBig"},
-		{offset = -SMALL_SIZE.X / 2 - 0.05, size = SMALL_SIZE, name = "WalnutSmall"},
-		{offset = SMALL_SIZE.X / 2 + 0.05, size = SMALL_SIZE, name = "WalnutSmall"},
-		{offset = (SMALL_SIZE.X + BIG_SIZE.X) / 2 + 0.2, size = BIG_SIZE, name = "WalnutBig"},
-	}
-	for _, entry in ipairs(layout) do
-		local pos = centerBase + right * entry.offset
-		local groundY = getGroundY(pos, {char, folder})
-		local nutPos = Vector3.new(pos.X, groundY + entry.size.Y / 2, pos.Z)
-		local nut = makeNut(nutPos, entry.size, entry.name)
-		nut.Parent = folder
-	end
-
-	-- the wall crumbles on its own after a while
-	task.delay(WALL_LIFETIME, function()
-		if folder.Parent then
-			for _, m in ipairs(folder:GetChildren()) do
-				local p = m:FindFirstChild("HumanoidRootPart")
-				if p then spawnChips(p.Position, 6) end
-			end
-			folder:Destroy()
-		end
-		if activeWalls[caster] == folder then activeWalls[caster] = nil end
+WalnutWall.OnServerEvent:Connect(function(player)
+	local now = os.clock()
+	if now - (lastUsed[player] or -99) < WALL.cooldown - 0.1 then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	lastUsed[player] = now
+	if walls[player] and walls[player].Parent then crumble(walls[player]) end -- a new wall replaces the old one
+	NutFX:FireAllClients("raise", char)
+	local folder = place(char, root, "WalnutWall_" .. player.Name, false)
+	walls[player] = folder
+	task.delay(WALL.life, function()
+		if folder.Parent then crumble(folder) end
+		if walls[player] == folder then walls[player] = nil end
 	end)
 end)
-
-game.Players.PlayerRemoving:Connect(function(player)
-	if activeWalls[player] then activeWalls[player]:Destroy() end
-	activeWalls[player] = nil
-	lastUsed[player] = nil
+_G.NutAPI = _G.NutAPI or {}
+_G.NutAPI.shadowWall = function(st, owner) -- the pomegranate's shadow clone: only cover
+	local folder = place(st.model, st.root, "CloneWalnutWall", true)
+	folder:SetAttribute("Owner", owner and owner.UserId)
+	task.delay(WALL.shadowLife, function() if folder.Parent then crumble(folder, true) end end)
+end
+Players.PlayerRemoving:Connect(function(player)
+	if walls[player] then walls[player]:Destroy() end
+	walls[player], lastUsed[player] = nil, nil
 end)
-
 print("WalnutHandler loaded!")
