@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Path = require(RS:WaitForChild("BananaPath"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local BoomerangThrow = Abilities:WaitForChild("BoomerangThrow")
@@ -40,6 +41,8 @@ local function throw(o)
 	local turn, outTime = from + dir * dist, Path.outTime(dist, wall)
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local t, pos, homeDist, side = 0, from, nil, nil
+	local fast = o.shadow and 1 or 1 / Up.cd(char, "banana_boomerang") -- as in BananaMoves.rang
+	local damage = (o.damage or DAMAGE) * Up.dmg(o.owner or char, "banana_boomerang")
 	local spent = false -- a kiwi stopped it on the way back: it hurts nobody any more
 	local hitTimes = {} -- [humanoid] = last hit (re-damage on the return pass)
 	local conn
@@ -49,7 +52,7 @@ local function throw(o)
 	end
 	conn = RunService.Heartbeat:Connect(function(dt)
 		if not char.Parent or not root.Parent or (hum and hum.Health <= 0) then finish() return end
-		t += dt
+		t += dt * fast
 		local new, f
 		if t < outTime then
 			new = from + dir * Path.out(t, dist, wall)
@@ -74,7 +77,7 @@ local function throw(o)
 				local last = hitTimes[e.hum]
 				if not last or os.clock() - last > HIT_COOLDOWN then
 					hitTimes[e.hum] = os.clock()
-					e.hum:TakeDamage(o.damage or DAMAGE)
+					e.hum:TakeDamage(damage)
 					BananaFX:FireAllClients("cut", e.model, new, homeDist and -dir or dir, char, o.shadow)
 				end
 			end
@@ -95,7 +98,7 @@ BoomerangThrow.OnServerEvent:Connect(function(caster, dir, chargeFrac)
 
 	active[caster] = true
 	if dir.Magnitude < 0.01 then dir = root.CFrame.LookVector end
-	throw({ char = char, root = root, dir = dir.Unit, range = Path.range(chargeFrac), skip = { char }, done = function()
+	throw({ char = char, root = root, dir = dir.Unit, range = Path.range(chargeFrac) * Up.sp(caster, "banana_boomerang"), skip = { char }, done = function()
 		active[caster] = nil
 		if caster.Parent then BoomerangReturn:FireClient(caster) end
 	end })

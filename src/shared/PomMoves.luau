@@ -2,6 +2,7 @@
 -- The rules (who is hit, how hard, how long) live in PomegranateHandler, PomegranateCloneHandler and RubyRipHandler; they announce what happens
 -- through the PomFX remote (PomClient). Speeds and times marked "as in" must stay the same as over there.
 local RS = game:GetService("ReplicatedStorage")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Players = game:GetService("Players")
 local FX = require(RS:WaitForChild("BossFX"))
 local V = require(RS:WaitForChild("VineFX"))
@@ -96,7 +97,7 @@ local function splat(pos, look, size, life)
 		local out = 0.2 + 0.8 * FX.out(math.min(1, t / 0.24))
 		local dry = 1 - FX.smooth((t - life + 0.6) / 0.6)
 		V.put(q, cf, V3(size * out * (0.55 + 0.45 * dry), size * 0.55 * dry + 0.01, size * out * (0.55 + 0.45 * dry)))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function splash(pos, look, size) -- a crown of juice that jumps up and falls back
 	local q = V.piece("pmSplash", look.juice)
@@ -105,7 +106,7 @@ local function splash(pos, look, size) -- a crown of juice that jumps up and fal
 		local up = k < 0.32 and FX.out(k / 0.32) or 1 - FX.inn((k - 0.32) / 0.68)
 		local wide = size * (0.35 + 0.75 * FX.out(k))
 		V.put(q, cf, V3(wide, size * 1.25 * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function drops(pos, look, n, size, power, up)
 	V.fling("ccDrop", look.juice, pos, n, { size = size, power = power, life = 0.6, up = up or 0.5, fall = 84 })
@@ -132,7 +133,7 @@ function M.toss(char) -- the throw itself; on your own screen it starts with the
 		H.pos = V.hand(char, "Right") + UP * 0.35
 		V.put(H.q, CFrame.new(H.pos) * A(t * 5, 0, t * 3), 1.6 * FX.back(math.min(1, t / 0.12)))
 	end, function()
-		if not H.taken then H.q.p:Destroy() end
+		if not H.taken then V.drop(H.q) end
 		if held[char] == H then held[char] = nil end
 	end)
 end
@@ -157,7 +158,7 @@ function M.fly(char, id, from, v, shadow) -- the arc: the same as the one the se
 			end
 		end
 	end, function()
-		F.q.p:Destroy()
+		V.drop(F.q)
 		fruits[id] = nil
 	end)
 	F.trail = FX.ribbon(function() return F.pos end, 4.2, { look.bright, look.juice }, 1.3, 0.26, { glow = 2.4, fade = 0.15 })
@@ -177,7 +178,7 @@ function M.split(id, pos, normal, vs, fuses, skip, shadow)
 	FX.sound("nutcrack", pos, 0.8, 0.95, 0.5)
 	FX.sound("splat", pos, 0.8, 1.1, 0.6)
 	FX.shake(0.25, pos)
-	local S = { left = #vs }
+	local S = { left = #vs, wide = Up.sp(skip, "pomegranate") }
 	splits[id] = S
 	local ray = RaycastParams.new()
 	ray.FilterType = Enum.RaycastFilterType.Exclude
@@ -212,7 +213,7 @@ function M.split(id, pos, normal, vs, fuses, skip, shadow)
 			s.q.p.Material = k > 0.72 and beat > 0.5 and Enum.Material.Neon or Enum.Material.SmoothPlastic
 			V.put(s.q, CFrame.new(s.pos + (s.rest and UP * size * 0.28 or Vector3.zero)) * tilt, V3(size, size * (1.15 - 0.2 * beat), size))
 		end, function()
-			s.q.p:Destroy()
+			V.drop(s.q)
 			trail.stop = true
 			S.left -= 1
 			if S.left <= 0 then splits[id] = nil end
@@ -223,14 +224,15 @@ function M.pop(id, i, pos, shadow) -- one seed goes off; 7 studs around it get h
 	local look = lookOf(shadow)
 	local S = splits[id]
 	if S and S[i] then S[i].over = true end
+	local wide = S and S.wide or 1
 	if bits.far(pos, 220) then return end
 	local g = V.ground(pos, 1, 5)
 	local low = g or pos
-	splash(low, look, 3.3)
+	splash(low, look, 3.3 * wide)
 	splash(low, look, 1.8)
 	if g then
-		splat(pos, look, 3.4, 1.9)
-		bits.wave(g, look.bright, 2, 14, 0.36, 3)
+		splat(pos, look, 3.4 * wide, 1.9)
+		bits.wave(g, look.bright, 2, 14 * wide, 0.36, 3)
 	end
 	drops(pos, look, 7, 0.62, 27, 0.55)
 	V.fling("pmAril", look.bright, pos, 3, { size = 0.4, power = 24, life = 0.55, up = 0.6 })
@@ -252,7 +254,7 @@ local function bud(look, tint) -- the peel standing up like a closed flower
 			V.put(B[i], cf * CFrame.new(0, size * 0.33 * sin(math.min(o, pi / 2)), 0) * A(0, i / 5 * 2 * pi + (turn or 0), 0) * A(o, 0, 0), size)
 		end
 	end
-	function B.kill() for i = 1, 5 do B[i].p:Destroy() end end
+	function B.kill() for i = 1, 5 do V.drop(B[i]) end end
 	return B
 end
 local function snap(pos, look) -- a fruit closes around somebody and bursts
@@ -380,7 +382,7 @@ function M.shadow(char, model, from, spot, dur)
 			local r = 2.9 * FX.out(clamp((t - OPEN) / 0.35, 0, 1))
 			local at = spot * FLAT + V3(cos(a) * r, base.Y + 2.5 + sin(t * 2.6 + i * 1.3) * 0.3, sin(a) * r)
 			if i > left then
-				q.p:Destroy()
+				V.drop(q)
 				seeds[i] = false
 				drops(at, look, 2, 0.35, 9)
 				FX.flare(at, look.glow, 2, 0.16)
@@ -390,8 +392,8 @@ function M.shadow(char, model, from, spot, dur)
 		end
 	end, function()
 		if shadows[model] == S then shadows[model] = nil end
-		crown.p:Destroy()
-		for _, q in ipairs(seeds) do if q then q.p:Destroy() end end
+		V.drop(crown)
+		for _, q in ipairs(seeds) do if q then V.drop(q) end end
 		-- the peel closes over an empty place and bursts
 		local at = CFrame.new(base)
 		FX.run(0.16, function(k) B.draw(at, 2.8 + 2.4 * FX.out(k), 76 * (1 - FX.out(k)), turn + k * 1.4) end, function()
@@ -452,7 +454,7 @@ function M.shadowAim(range) -- while you choose the spot
 	end
 	function P.kill()
 		B.kill() spot.kill() ring.kill()
-		for _, q in ipairs(dots) do q.p:Destroy() end
+		for _, q in ipairs(dots) do V.drop(q) end
 	end
 	return P
 end
@@ -480,7 +482,7 @@ end
 local function breakCrystals(list, look, power)
 	for _, c in ipairs(list) do
 		V.fling("pmCrystal", look.bright, c.q.p.Position, 2, { size = c.s * 0.45, power = power or 15, life = 0.6, up = 0.5 })
-		c.q.p:Destroy()
+		V.drop(c.q)
 	end
 	table.clear(list)
 end
@@ -512,10 +514,10 @@ local function newAril(R, i, from, dir, root, look)
 		if R.arils[i] ~= a then return end
 		R.arils[i] = nil
 		R.live -= 1
-		a.q.p:Destroy()
+		V.drop(a.q)
 		a.thread.kill() a.pulse.kill()
 		a.trail.stop = true
-		for _, c in ipairs(a.stones) do c.q.p:Destroy() end
+		for _, c in ipairs(a.stones) do V.drop(c.q) end
 	end
 	return a
 end
@@ -720,7 +722,7 @@ function M.prison(model, n, dur) -- rubies grow around the enemy and hold it
 		if pose then pose.stop() end
 		for i, c in ipairs(list) do
 			V.fling("pmCrystal", c.q.color, c.q.p.Position, i <= 7 and 2 or 1, { size = i <= 7 and 1.1 or 0.7, power = 22, life = 0.8, up = 0.45 })
-			c.q.p:Destroy()
+			V.drop(c.q)
 		end
 		FX.flare(g + UP * tall * 0.45, look.glow, 8, 0.2)
 		FX.sound("shatter", g, 0.55, 1.15, 0.6)
@@ -751,7 +753,7 @@ function M.rush(char, dur) -- Crimson Rush: the hero runs faster for a moment
 			V.leaves(root.Position - UP * 1.5, 1, { look = Ruby, power = 7, size = 0.7, life = 0.7 })
 			splat(root.Position, Ruby, 0.8, 0.9)
 		end
-	end, function() for _, q in ipairs(seeds) do q.p:Destroy() end end)
+	end, function() for _, q in ipairs(seeds) do V.drop(q) end end)
 end
 function M.ripAim(count, shadow) -- the lines while you aim
 	local P = { rays = {} }
@@ -774,7 +776,7 @@ function M.ripAim(count, shadow) -- the lines while you aim
 		end
 	end
 	function P.kill()
-		for _, r in ipairs(P.rays) do r.line.kill() r.q.p:Destroy() end
+		for _, r in ipairs(P.rays) do r.line.kill() V.drop(r.q) end
 	end
 	return P
 end

@@ -4,13 +4,15 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("MelonRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("MelonCombat"))
 local Abilities = RS:WaitForChild("Abilities")
 
 local function slam(owner, char, pos, tier, shadow)
 	local T = Rules.TIERS[tier]
+	local power, radius = Up.dmg(owner, "watermelon_slam"), T.radius * Up.sp(owner, "watermelon_slam")
 	for _, e in ipairs(Combat.targets(owner, char)) do
-		if (e.root.Position - pos).Magnitude <= T.radius and Combat.hurt(e, owner, T.damage) and T.push and e.hum.Health > 0 then
+		if (e.root.Position - pos).Magnitude <= radius and Combat.hurt(e, owner, T.damage * power) and T.push and e.hum.Health > 0 then
 			Combat.shove(e, Combat.away(pos, e), T.push)
 		end
 	end
@@ -23,7 +25,7 @@ Abilities:WaitForChild("WatermelonStart").OnServerEvent:Connect(function(player)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not root or os.clock() < (ready[player] or 0) - 0.3 or Combat.busy(char, root) then return end
-	ready[player] = os.clock() + Rules.SLAM_COOLDOWN
+	ready[player] = os.clock() + Rules.SLAM_COOLDOWN * Up.cd(player, "watermelon_slam")
 	falls[player] = { y = root.Position.Y, t = os.clock(), char = char }
 	Combat.tellOthers(player, "dive", char)
 end)

@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("KiwiRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Guard = require(script.Parent:WaitForChild("KiwiGuard"))
 local Abilities = RS:WaitForChild("Abilities")
 local SummonKiwiOrbit, KiwiFX = Abilities:WaitForChild("SummonKiwiOrbit"), Abilities:WaitForChild("KiwiFX")
@@ -48,6 +49,7 @@ end
 local function start(o)
 	if current[o.body] then stop(current[o.body]) end
 	lastId += 1
+	o.damage, o.time = (o.damage or Rules.ORBIT_DAMAGE) * Up.dmg(o.owner, "kiwi_orbit"), (o.time or Rules.ORBIT_TIME) * Up.sp(o.owner, "kiwi_orbit")
 	o.id, o.phase, o.start, o.hits = lastId, math.random() * 6, workspace:GetServerTimeNow(), {}
 	o.alive = {}
 	for i = 1, Rules.ORBIT_COUNT do o.alive[i] = 1 end
@@ -114,7 +116,7 @@ SummonKiwiOrbit.OnServerEvent:Connect(function(player)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then return end
 	local now = os.clock()
-	if lastUsed[player] and now - lastUsed[player] < Rules.ORBIT_COOLDOWN - 0.3 then return end
+	if lastUsed[player] and now - lastUsed[player] < Rules.ORBIT_COOLDOWN * Up.cd(player, "kiwi_orbit") - 0.3 then return end
 	lastUsed[player] = now
 	start({ body = char, root = root, hum = hum, char = char, owner = player })
 end)

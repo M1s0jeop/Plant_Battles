@@ -1,7 +1,7 @@
 -- SunflowerClient: the key of Sunflower Beam. Press to grow into the sun tower, look at somebody far away and hold them in the ring; press again to stop.
 -- The server decides who is hit (SunflowerHandler, attribute SunForm on the character); your own tower and crosshair are shown at once (SunMoves).
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -15,7 +15,11 @@ local Moves = require(RS:WaitForChild("SunMoves"))
 local character = script.Parent
 local root = character:WaitForChild("HumanoidRootPart")
 local hum = character:WaitForChild("Humanoid")
-local lastUsed = -Rules.BEAM_COOLDOWN
+local COOLDOWN = Rules.BEAM_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("sunflower_beam")):Connect(Up.live(myself, "sunflower_beam", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed = -COOLDOWN
 local grownAt = nil -- when you started, nil: not a tower
 
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
@@ -43,12 +47,12 @@ RunService.Heartbeat:Connect(function()
 		words = string.format("%.1fs", math.max(0, Rules.GROW + Rules.BEAM_TIME - (now - grownAt)))
 		if form() ~= "tower" and now - grownAt > 1.5 then -- the server did not agree
 			over()
-			lastUsed = -Rules.BEAM_COOLDOWN
+			lastUsed = -COOLDOWN
 			hum.WalkSpeed = 16
 			return
 		end
 	end
-	_G.AbilityCooldowns["sunflower_beam"] = words and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = lastUsed, cd = Rules.BEAM_COOLDOWN }
+	_G.AbilityCooldowns["sunflower_beam"] = words and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = lastUsed, cd = COOLDOWN }
 end)
 
 UIS.InputBegan:Connect(function(input, processed)
@@ -59,7 +63,7 @@ UIS.InputBegan:Connect(function(input, processed)
 		if tick() - grownAt > 0.4 then SunflowerStop:FireServer() end
 		return
 	end
-	if tick() - lastUsed < Rules.BEAM_COOLDOWN or _G.MenuOpen then return end
+	if tick() - lastUsed < COOLDOWN or _G.MenuOpen then return end
 	if root.Anchored or form() or character:GetAttribute("FlytrapForm") or character:GetAttribute("CombatStunned") or character:GetAttribute("WalnutStunned") or character:GetAttribute("CannonForm") or root:FindFirstChild("SwallowWeld") then return end
 	grownAt = tick()
 	hum.WalkSpeed = 0

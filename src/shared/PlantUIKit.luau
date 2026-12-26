@@ -170,8 +170,11 @@ for name, id in pairs({ -- quests: the same in both sets
 	quest = "77869335187975", nectar = "117554604417077", paw = "100524807885844", water = "105942270138038", hive = "83089223123725",
 	shield = "84568547439699", clock = "100279810085732", duel = "93945244163476", crown = "100955368559920", calendar = "128053565650615", check = "139937779045895",
 	mob_thief = "92151770300138", mob_lurker = "75324268330855", mob_roller = "126963997058409", mob_snapper = "118928529860037", mob_gulper = "117356290072880", mob_fuse = "124835381944171",
+	mob_violet = "116102523823348", mob_hound = "104141936319297", mob_stump = "97808521789483", mob_peng = "130746321522306", mob_prickle = "115180426678906", mob_burble = "138822197269999", mob_chili = "128924637873725",
+	weapons = "93235042820298", w_sword = "134319978331303", w_twins = "118592132020938", w_thornsteel = "112335831691201", w_katana = "122465891963186", w_maul = "90866050072171", w_thornbow = "116554485396331", w_wand = "72616301873235", w_stinger = "81001089856717",
+	egg_speckled = "125786662343822", egg_meadow = "108131903278279", egg_golden = "74230294300368",
 	skins = "134180273591865", mana = "73107681958169", sprint = "100332494547395",
-	mob_raptor = "97375406470484", mob_krug = "88022442683676", mob_wolf = "104725482859850", boss_ice = "80467503046225", boss_void = "101384877449065",
+	mob_raptor = "97375406470484", mob_krug = "79258906338224", boss_ice = "80467503046225", boss_void = "101384877449065",
 	-- slashing a seed pack open
 	open_common = "108205483331052", open_rare = "116486325885825", open_legendary = "132211095663210", open_white = "95505748065113",
 	open_rays = "112021244738115", open_cut = "116022816560438", open_spark = "131011400076919", sickle = "125161399351407",
@@ -307,6 +310,7 @@ local DEFAULT_SETTINGS = {
 	damagePopups = true,
 	screenShake = true,
 	bossScenes = true,
+	lightEffects = false, -- Perf: always light, not only when the game stutters
 }
 PlantUIKit.DEFAULT_SETTINGS = DEFAULT_SETTINGS
 
@@ -317,6 +321,7 @@ local ATTR_KEYS = {
 	damagePopups = "UI_DamagePopups",
 	screenShake = "UI_ScreenShake",
 	bossScenes = "UI_BossScenes",
+	lightEffects = "UI_LightEffects",
 }
 
 local settingsListeners = {}
@@ -857,6 +862,27 @@ function PlantUIKit.makeButton(opts)
 	return api
 end
 
+-- the colour patch behind an icon that shows how rare something is (skin hall, weapon hall)
+PlantUIKit.Rarity = { Common = { Palette.EmeraldFace, Palette.EmeraldLip }, Rare = { Palette.SkyFace, Palette.SkyLip }, Legendary = { Palette.GoldFace, Palette.GoldLip } }
+function PlantUIKit.rarityTile(parent, rarity, chosen, locked) -- fills parent and gives back the face for the icon
+	local c = PlantUIKit.Rarity[rarity] or PlantUIKit.Rarity.Common
+	local paper = Color3.fromRGB(226, 214, 190)
+	local shell = Instance.new("Frame", parent)
+	shell.AnchorPoint, shell.Position, shell.Size = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), UDim2.fromScale(chosen and 1.08 or 1, chosen and 1.08 or 1)
+	shell.BackgroundColor3, shell.BorderSizePixel = locked and not chosen and c[2]:Lerp(paper, 0.12) or c[2], 0
+	PlantUIKit.addCorner(shell, 13)
+	PlantUIKit.addStroke(shell, 2.8, Palette.Ink)
+	local face = Instance.new("Frame", shell)
+	face.Size, face.BackgroundColor3, face.BorderSizePixel = UDim2.new(1, 0, 1, -5), locked and not chosen and c[1]:Lerp(paper, 0.2) or c[1], 0
+	PlantUIKit.addCorner(face, 13)
+	if chosen then -- a white frame inside
+		local ring = Instance.new("Frame", face)
+		ring.Position, ring.Size, ring.BackgroundTransparency = UDim2.fromOffset(4, 4), UDim2.new(1, -8, 1, -8), 1
+		PlantUIKit.addCorner(ring, 10)
+		PlantUIKit.addStroke(ring, 3, Palette.White)
+	end
+	return face
+end
 function PlantUIKit.styleSidebarTile(btn, iconAsset, labelText, faceCol, lipCol, order)
 	if not btn then return end
 	btn:ClearAllChildren()
@@ -1107,12 +1133,15 @@ function PlantUIKit.makeModalWindow(parent, opts)
 
 	local uiScale = Instance.new("UIScale", outer)
 	local marginY = opts.maxScaleHeightMargin or 150
+	local place = outer.Position
 	local scaleMult = opts.scaleMult or 1
 	local function fitScale()
 		local cam = workspace.CurrentCamera
 		if not cam then return 1 end
 		local vp = cam.ViewportSize
-		local s = math.clamp(math.min((vp.X - 48) / (w + 28), (vp.Y - marginY) / (h + 12), 1), 0.45, 1) * scaleMult
+		local low = vp.Y < 520 -- a phone: the window may fill the whole height
+		outer.Position = low and UDim2.fromScale(0.5, 0.5) or place
+		local s = math.clamp(math.min((vp.X - 48) / (w + 28), (vp.Y - (low and 26 or marginY)) / (h + 12), 1), 0.45, 1) * (low and 1 or scaleMult)
 		uiScale.Scale = s
 		outer:SetAttribute("TargetScale", s)
 		return s

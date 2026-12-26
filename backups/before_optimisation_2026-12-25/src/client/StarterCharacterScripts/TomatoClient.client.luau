@@ -1,0 +1,30 @@
+-- TomatoClient: throw a tomato at what the mouse points at (the server lobs it in a slow arc).
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Rules = require(RS:WaitForChild("TomatoRules"))
+local Moves = require(RS:WaitForChild("TomatoMoves"))
+local mouse = require(RS:WaitForChild("BananaMoves"))
+local TomatoThrow = RS:WaitForChild("Abilities"):WaitForChild("TomatoThrow")
+
+local char = script.Parent
+local COOLDOWN = Rules.THROW.cooldown
+local lastUsed = -COOLDOWN
+local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
+local function myKey()
+	for slot, id in pairs(_G.EquippedAbilities or {}) do if id == "tomato" then return KEYS[slot] end end
+end
+RunService.Heartbeat:Connect(function()
+	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+	_G.AbilityCooldowns["tomato"] = { lastUsed = lastUsed, cd = COOLDOWN }
+end)
+UIS.InputBegan:Connect(function(input, processed)
+	if processed or input.KeyCode ~= myKey() or tick() - lastUsed < COOLDOWN then return end
+	local root, hum = char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	local d = mouse.aim(char) - root.Position
+	if d.Magnitude > Rules.RANGE then d = d.Unit * Rules.RANGE end
+	lastUsed = tick()
+	TomatoThrow:FireServer(root.Position + d)
+	Moves.toss(char)
+end)

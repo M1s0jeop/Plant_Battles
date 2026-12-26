@@ -1,0 +1,11 @@
+Markers removed from Workspace.Map.MobSpawns on 2026-12-26 (part position and attributes). Place version 650 still has them.
+WoodsMob_1 -236,28,-212 MobType=CorruptedTreant
+WoodsMob_2 -256,28,-92 MobType=ShadowBramble
+WoodsMob_3 -200,28,-160 MobType=ShadowBramble
+ForgeMob_1 -56,38,-278 MobType=ObsidianConstruct
+ForgeMob_2 56,38,-278 MobType=ObsidianConstruct
+SapphireMob_1 262,26,-172 MobType=SapphireShardling
+SapphireMob_2 164,28,-216 MobType=SapphireShardling
+Camp_Gromp_Mire -258,23,46 CampType=Gromp CampVariant=Emerald RespawnTime=14
+Camp_Gromp_Frost 262,28,-52 CampType=Gromp CampVariant=Frost RespawnTime=14
+Camp_Wolf_Woods -148,28,-100 CampType=ShadowWolf CampVariant=Twilight RespawnTime=14

@@ -1,8 +1,8 @@
--- SprintClient: hold Shift to sprint (controller: click the left stick, phone: the shoe button). Draws the mana bar and the dust of everybody who runs.
+-- SprintClient: hold Shift to sprint (controller: click the left stick, phone: the shoe button of TouchClient, which stands for the stick). Draws the mana bar and the dust of everybody who runs.
 -- Raises the speed only on this screen (see ManaService). The camera lock that Roblox puts on Shift is on Control instead.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UI = require(RS:WaitForChild("PlantUIKit"))
@@ -65,13 +65,12 @@ UIS.InputEnded:Connect(function(i)
 end)
 UIS.WindowFocusReleased:Connect(function() held = false end)
 
-local shoe -- phones
-if UIS.TouchEnabled and not UIS.KeyboardEnabled then
-	shoe = Instance.new("ImageButton", gui)
-	shoe.Name, shoe.AnchorPoint, shoe.Position = "SprintBtn", Vector2.new(0.5, 0.5), UDim2.new(1, -62, 1, -196)
-	UI.styleSidebarTile(shoe, UI.Icons.sprint, "SPRINT", P.SkyFace, P.SkyLip, 1)
-	shoe.Activated:Connect(function() toggled, tired = not toggled, false end)
+local function place() -- on a phone the ability bar is not below it
+	local phone = UIS.touch()
+	frame.Position, frame.Size = UDim2.new(0.5, 0, 1, phone and -3 or -109), UDim2.fromOffset(phone and 300 or 444, 16)
 end
+UIS.Changed:Connect(place)
+place()
 
 local BLOCKED = { [Enum.HumanoidStateType.Climbing] = true, [Enum.HumanoidStateType.Seated] = true, [Enum.HumanoidStateType.Physics] = true, [Enum.HumanoidStateType.Dead] = true }
 local function able()
@@ -107,6 +106,7 @@ local function dust(r, h) -- small puffs behind the heels
 end
 
 local step = 0
+local lastFill, lastLow, lastNumber, lastDrop, lastShoe -- only what is new is written to the screen
 local loop = RunService.Heartbeat:Connect(function(dt)
 	-- whatever is not our own number was set by somebody else, and is the speed to come back to
 	local now = hum.WalkSpeed
@@ -134,13 +134,30 @@ local loop = RunService.Heartbeat:Connect(function(dt)
 	wide = 8 * k
 	-- the bar
 	shown += (have / Mana.MAX - shown) * (1 - math.exp(-16 * dt))
-	fill.Size, fill.Visible = UDim2.fromScale(math.max(shown, 0.001), 1), shown > 0.006
+	local long = math.floor(shown * 1000 + 0.5)
+	if long ~= lastFill then
+		lastFill = long
+		fill.Size, fill.Visible = UDim2.fromScale(math.max(shown, 0.001), 1), shown > 0.006
+	end
 	local low = have < Mana.START and not asked
-	tone.Color = low and UI.toneSeq(UI.lighten(PALE, 0.2), PALE) or UI.toneSeq(BLUE2, BLUE)
-	label.Text = string.format("%d / %d MANA", math.floor(have + 0.5), Mana.MAX)
-	local s = 27 * (1 + 0.12 * k + 0.05 * k * math.sin(os.clock() * 16))
-	drop.Size = UDim2.fromOffset(s, s)
-	if shoe then shoe.Shell.BackgroundColor3 = asked and P.EmeraldLip or P.SkyLip end
+	if low ~= lastLow then
+		lastLow = low
+		tone.Color = low and UI.toneSeq(UI.lighten(PALE, 0.2), PALE) or UI.toneSeq(BLUE2, BLUE)
+	end
+	local number = math.floor(have + 0.5)
+	if number ~= lastNumber then
+		lastNumber = number
+		label.Text = string.format("%d / %d MANA", number, Mana.MAX)
+	end
+	local s = math.floor(27 * (1 + 0.12 * k + 0.05 * k * math.sin(os.clock() * 16)) * 4 + 0.5) / 4
+	if s ~= lastDrop then
+		lastDrop = s
+		drop.Size = UDim2.fromOffset(s, s)
+	end
+	if toggled ~= lastShoe then
+		lastShoe = toggled
+		char:SetAttribute("SprintOn", toggled) -- the button on a phone lights up (TouchClient)
+	end
 	-- everybody's dust
 	step += dt
 	if step < 0.17 then return end

@@ -171,8 +171,8 @@ return function(kit)
 
 	return {
 		Christmas = {
-			["Vine Plant"] = { sizeScale = 0.85, topOffsets = { 2.3, 4.6, 7.0 }, stages = { vine1, vine2, vine3 } },
-			["Coconut Palm"] = { sizeScale = 1.54, topOffsets = { 3.8, 10.8, 20.4 }, stages = { palm1, palm2, palm3 } },
+			["Vine Plant"] = { sizeScale = 1.4, topOffsets = { 3.8, 7.6, 11.5 }, stages = { vine1, vine2, vine3 } },
+			["Coconut Palm"] = { sizeScale = 1.97, topOffsets = { 4.9, 13.8, 26.1 }, stages = { palm1, palm2, palm3 } },
 		},
 	}
 end

@@ -404,21 +404,11 @@ return function(F, protos, map, backup)
 	end
 	W.CAMPS = {
 		{ "Camp_Raptors_Woods", -92, -168, { CampType = "Raptors", CampVariant = "Twilight", RespawnTime = 14 } },
-		{ "Camp_Wolf_Woods", -148, -100, { CampType = "ShadowWolf", CampVariant = "Twilight", RespawnTime = 14 } },
-		{ "WoodsMob_1", -236, -212, { MobType = "CorruptedTreant" } },
-		{ "WoodsMob_2", -256, -92, { MobType = "ShadowBramble" } },
-		{ "WoodsMob_3", -200, -160, { MobType = "ShadowBramble" } },
-		{ "Camp_Gromp_Mire", -258, 46, { CampType = "Gromp", CampVariant = "Emerald", RespawnTime = 14 } },
 		{ "Camp_Krugs_Mire", -88, 76, { CampType = "Krugs", CampVariant = "Mossback", RespawnTime = 14 } },
 		{ "Camp_Raptors_Sun", 112, 74, { CampType = "Raptors", CampVariant = "Sunstone", RespawnTime = 14 } },
 		{ "Camp_Krugs_Sun", 246, 90, { CampType = "Krugs", CampVariant = "Sunstone", RespawnTime = 14 } },
 		{ "Camp_Raptors_Rim", 150, -14, { CampType = "Raptors", CampVariant = "Crimson", RespawnTime = 14 } },
 		{ "Camp_Krugs_Frost", 100, -190, { CampType = "Krugs", CampVariant = "Frost", RespawnTime = 14 } },
-		{ "Camp_Gromp_Frost", 262, -52, { CampType = "Gromp", CampVariant = "Frost", RespawnTime = 14 } },
-		{ "SapphireMob_1", 262, -172, { MobType = "SapphireShardling" } },
-		{ "SapphireMob_2", 164, -216, { MobType = "SapphireShardling" } },
-		{ "ForgeMob_1", -56, -278, { MobType = "ObsidianConstruct" } },
-		{ "ForgeMob_2", 56, -278, { MobType = "ObsidianConstruct" } },
 		{ "Boss_ArchWarlock", 0, -270, { MobType = "ArchWarlockBoss", IsBoss = true, RespawnTime = 150 } },
 		{ "Boss_SapphireGolem", 234, -222, { MobType = "SapphireGolemBoss", IsBoss = true, RespawnTime = 150 } },
 	}

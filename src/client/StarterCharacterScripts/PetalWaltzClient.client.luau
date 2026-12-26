@@ -1,7 +1,7 @@
 -- PetalWaltzClient: Crimson Waltz. Hold to aim (right mouse button cancels) or tap: a leap back, and the rose flies to what the mouse points at.
 -- Press again to step to it: behind the marked enemy or to the blossom (PetalWaltzHandler).
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -17,7 +17,11 @@ local W = Rules.WALTZ
 local ID = "petal_waltz"
 local V3 = Vector3.new
 local UP, FLAT = V3(0, 1, 0), V3(1, 0, 1)
-local lastUsed, thrown = -W.cooldown, 0
+local COOLDOWN = W.cooldown
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("petal_waltz")):Connect(Up.live(myself, "petal_waltz", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed, thrown = -COOLDOWN, 0
 local flying, win = false, nil -- win = { model or pos, till }
 local waiting, tooFar, refund = 0, 0, 0
 local aim -- while the key is held: { folder, line, shadow }
@@ -107,7 +111,7 @@ UIS.InputBegan:Connect(function(input, processed)
 		if (where() - root.Position).Magnitude > W.far then tooFar = now + 0.65 return end
 		waiting = now + 0.35
 		PetalWaltz:FireServer("Blink")
-	elseif not flying and not aim and now - lastUsed >= W.cooldown and not Moves.busy(char) then
+	elseif not flying and not aim and now - lastUsed >= COOLDOWN and not Moves.busy(char) then
 		hold(input.KeyCode)
 	end
 end)
@@ -129,12 +133,12 @@ PetalWaltz.OnClientEvent:Connect(function(what, a, b)
 		root.CFrame = a
 		if behind then turnView(Rules.flat(a.LookVector)) end
 		wider()
-		lastUsed = now - (W.cooldown - b)
+		lastUsed = now - (COOLDOWN - b)
 	elseif what == "Refund" then
-		lastUsed, refund = now - (W.cooldown - a), now + 1.2
+		lastUsed, refund = now - (COOLDOWN - a), now + 1.2
 	elseif what == "Expired" then
 		win, flying, waiting = nil, false, 0
-		lastUsed = now - (W.cooldown - a)
+		lastUsed = now - (COOLDOWN - a)
 	end
 end)
 
@@ -162,7 +166,7 @@ RunService.RenderStepped:Connect(function()
 	elseif flying then
 		show = { lastUsed = now, cd = 0, stackText = "..." }
 	else
-		show = { lastUsed = lastUsed, cd = W.cooldown, stackText = now < refund and "-3.5s" or nil }
+		show = { lastUsed = lastUsed, cd = COOLDOWN, stackText = now < refund and "-3.5s" or nil }
 	end
 	_G.AbilityCooldowns[ID] = show
 end)

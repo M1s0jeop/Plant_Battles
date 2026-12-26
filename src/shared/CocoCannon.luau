@@ -19,6 +19,8 @@ local UP, FLAT = V3(0, 1, 0), V3(1, 0, 1)
 local WHITE = rgb(255, 255, 255)
 local Palm, Dark = Coco.bits.Palm, Coco.bits.Dark
 local lp = Players.LocalPlayer
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
+local function wideOf(who) return Up.sp(who, "coconut_cannon") end -- the blast can be upgraded
 local M = {}
 local WORDS = { bright = rgb(255, 238, 170), ink = rgb(84, 46, 20) }
 
@@ -36,7 +38,7 @@ local function putBall(q, cf, s)
 	if not q[2] then V.put(q[1], cf, s * 1.05) return end
 	for h = 1, 2 do V.put(q[h], cf * A(h == 1 and -pi / 2 or pi / 2, 0, 0), s) end
 end
-local function killBall(q) for _, h in ipairs(q) do h.p:Destroy() end end
+local function killBall(q) for _, h in ipairs(q) do V.drop(h) end end
 local function milk(look) return look == Dark and look.milk or WHITE end
 local RING = 2.29 -- the ring picture has a rim: this times the radius is its real size
 local function crown(pos, color, size, high, dur) -- a splash that stands up and falls back
@@ -46,7 +48,7 @@ local function crown(pos, color, size, high, dur) -- a splash that stands up and
 		local up = k < 0.3 and FX.out(k / 0.3) or 1 - FX.inn((k - 0.3) / 0.7)
 		local wide = size * (0.35 + 0.75 * FX.out(k))
 		V.put(q, cf, V3(wide, high * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function puddle(pos, normal, color, size, life)
 	local n = normal and normal.Y > 0.4 and normal or UP
@@ -55,7 +57,7 @@ local function puddle(pos, normal, color, size, life)
 	FX.run(life, function(_, t)
 		local s = (0.2 + 0.8 * FX.out(min(1, t / 0.2))) * (0.5 + 0.5 * (1 - FX.smooth((t - life + 0.6) / 0.6)))
 		V.put(q, cf, V3(size * s, size * 0.35 * (1 - FX.smooth((t - life + 0.6) / 0.6)) + 0.01, size * s))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 
 ------------------------------------------------------------ Coconut Shield: a big coconut on legs
@@ -122,9 +124,9 @@ function M.shield(char, secs, look)
 		end
 	end, function()
 		if shields[char] == S then shields[char] = nil end
-		for _, q in ipairs(S.halves) do q.p:Destroy() end
-		for _, q in ipairs(S.tuft) do q.p:Destroy() end
-		if S.hat then S.hat.p:Destroy() S.scarf:kill() end
+		for _, q in ipairs(S.halves) do V.drop(q) end
+		for _, q in ipairs(S.tuft) do V.drop(q) end
+		if S.hat then V.drop(S.hat) S.scarf:kill() end
 	end)
 end
 -- hit: it took the blow and bursts. Otherwise the time is up and the halves drop off
@@ -154,7 +156,7 @@ function M.shieldEnd(char, hit)
 			if pos.Y < floor and v.Y < 0 then pos, v = V3(pos.X, floor, pos.Z), V3(v.X * 0.5, -v.Y * 0.35, v.Z * 0.5) end
 			turn = CFrame.fromAxisAngle(axis, s * (hit and 11 or 4) * dt * (1 - k)) * turn
 			V.put(q, C(pos) * turn, size * (1 - FX.smooth((k - 0.6) / 0.4)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 	if not hit then
 		FX.sound("rustle", root, 0.6, 0.9, 0.4)
@@ -298,9 +300,9 @@ function M.cannon(char, base, own)
 	end, function()
 		if guns[char] == S then guns[char] = nil end
 		pose.stop()
-		cart.p:Destroy() barrel.p:Destroy()
-		for _, w in ipairs(wheels) do w.p:Destroy() end
-		for _, q in ipairs(tuft) do q.p:Destroy() end
+		V.drop(cart) V.drop(barrel)
+		for _, w in ipairs(wheels) do V.drop(w) end
+		for _, q in ipairs(tuft) do V.drop(q) end
 		for _, n in ipairs(pile) do killBall(n) end
 	end)
 	return S
@@ -308,7 +310,8 @@ end
 
 ------------------------------------------------------------ a coconut in the air, and where it comes down
 local shells = {} -- [id]
-local function impact(at, look, big, own)
+local function impact(at, look, big, own, wide)
+	wide = Rules.RADIUS * (wide or 1)
 	if bits.far(at, 260) then return end
 	local g, n = V.ground(at, 4, 12)
 	g = g or at
@@ -327,12 +330,12 @@ local function impact(at, look, big, own)
 		local q, qn = V.ground(g + V3(cos(a) * r, 0, sin(a) * r), 5, 12)
 		if q then puddle(q, qn, milk(look), 1.2 + rand() * 1.1, 1.8 + rand() * 0.6) end
 	end
-	bits.wave(g, look.glow, 3, Rules.RADIUS * RING, 0.42, 3)
+	bits.wave(g, look.glow, 3, wide * RING, 0.42, 3)
 	V.dirt(g, 2.4 * w, 9, look)
 	if look.xmas then -- the present is open: baubles, sweets and small presents everywhere, and it snows for a moment
 		for i = 1, 4 do V.fling("xmBauble" .. i, nil, g + UP, 1, { size = 1.15 * w, power = 38, life = 1.1, up = 1 }) end
 		for i = 1, 3 do V.fling("xmGift" .. i, nil, g + UP, 1, { size = 1 * w, power = 34, life = 1.1, up = 1.1 }) end
-		V.snowfall(g, Rules.RADIUS * 0.8, 9, 1.1, 34)
+		V.snowfall(g, wide * 0.8, 9, 1.1, 34)
 	else V.fling("ccShell", look.shell, g + UP, 3, { size = 1.7 * w, power = 36, life = 1, up = 0.9 }) end
 	V.fling({ "ccChip", look }, look.shell, g + UP, 9, { size = 0.95, power = 40, life = 0.95, up = 0.6 })
 	V.fling({ "ccDrop", look }, milk(look), g + UP, 14, { size = 1 * w, power = 38, life = 0.85, up = 0.7 })
@@ -343,11 +346,12 @@ function M.shell(char, id, from, to, start, userId, shadow)
 	local look = Coco.bits.lookOf(userId, shadow)
 	local own = userId == lp.UserId
 	local S = guns[char]
+	local wide = wideOf(Players:GetPlayerByUserId(userId))
 	if S and not (own and not shadow) then S.shoot() end
 	local time, high = Rules.arc(from, to)
 	local q = ball(look)
 	local g, n = V.ground(to, 4, 12)
-	local ring = FX.disc("ring", C((g or to) + UP * 0.35), Rules.RADIUS * RING, own and look.glow or rgb(255, 120, 70), { glow = 2.2, fade = 1 })
+	local ring = FX.disc("ring", C((g or to) + UP * 0.35), Rules.RADIUS * wide * RING, own and look.glow or rgb(255, 120, 70), { glow = 2.2, fade = 1 })
 	local dot = FX.disc("disc", C((g or to) + UP * 0.3), 1, rgb(60, 36, 20), { glow = 0.4, fade = 1 })
 	local job
 	local function at(k) return Rules.point(from, to, high, clamp(k, 0, 1)) end
@@ -358,11 +362,11 @@ function M.shell(char, id, from, to, start, userId, shadow)
 		local s = 2.5 * (0.7 + 0.3 * min(1, t / 0.1))
 		local cf = CFrame.lookAt(p, p + way) * A(-t * 13, 0, 0)
 		putBall(q, cf, s)
-		ring.set(Rules.RADIUS * RING * (1 + 0.8 * (1 - k)), 0.85 - 0.6 * k, k * 90)
+		ring.set(Rules.RADIUS * wide * RING * (1 + 0.8 * (1 - k)), 0.85 - 0.6 * k, k * 90)
 		dot.set(3 + 5 * k, 0.9 - 0.5 * k)
 	end, function()
 		killBall(q) ring.kill() dot.kill()
-		if not (shells[id] and shells[id].gone) then impact(to, look, false, own) end
+		if not (shells[id] and shells[id].gone) then impact(to, look, false, own, wide) end
 		task.delay(3, function() shells[id] = nil end)
 	end)
 	shells[id] = { job = job, look = look, own = own }
@@ -445,7 +449,7 @@ function M.launch(char, from, to, start, aim)
 		end
 		if k >= 1 then job.stop = true end
 	end, function()
-		hat.p:Destroy()
+		V.drop(hat)
 		if own and root.Parent then
 			hum.PlatformStand = false
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -468,6 +472,7 @@ local function sight() -- the bow through the air, the two rings on the ground a
 	for _, d in ipairs({ Z.wide, Z.bull, Z.spot }) do d.part:FindFirstChildOfClass("SurfaceGui").AlwaysOnTop = true end
 	local text, line = Instance.new("TextLabel"), Instance.new("UIStroke")
 	text.BackgroundTransparency, text.AnchorPoint, text.Position, text.Size = 1, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.13, 0), UDim2.fromOffset(620, 30)
+	if UIS.PreferredInput == Enum.PreferredInput.Touch then text.Position, text.Size = UDim2.new(0.42, 0, 0.27, 0), UDim2.fromOffset(330, 20) end -- on a phone below the bars
 	text.Font, text.TextScaled, text.TextColor3, text.TextTransparency = UI.FontDisplay, true, WORDS.bright, 1
 	line.Thickness, line.Color, line.Transparency, line.Parent = 3, WORDS.ink, 1, text
 	text.Parent = FX.gui
@@ -487,7 +492,7 @@ local function sight() -- the bow through the air, the two rings on the ground a
 		local g = C(S.aim + UP * 0.35)
 		Z.wide.part.CFrame, Z.bull.part.CFrame, Z.spot.part.CFrame = g, g + UP * 0.05, g
 		local beat = hot == 2 and 1 + 0.12 * sin(t * 18) or 1
-		for _, d in ipairs({ { Z.wide, Rules.RADIUS * RING, 0.25, t * 14 }, { Z.bull, Rules.BULL * RING * beat, 0.05, -t * 40 }, { Z.spot, 1.4 * beat, 0.2, 0 } }) do
+		for _, d in ipairs({ { Z.wide, Rules.RADIUS * wideOf(lp) * RING, 0.25, t * 14 }, { Z.bull, Rules.BULL * RING * beat, 0.05, -t * 40 }, { Z.spot, 1.4 * beat, 0.2, 0 } }) do
 			d[1].set(d[2], 1 - (1 - d[3]) * show, d[4])
 			d[1].img[1].ImageColor3 = color
 		end
@@ -495,7 +500,7 @@ local function sight() -- the bow through the air, the two rings on the ground a
 		text.TextTransparency, line.Transparency = 1 - show, 1 - show
 	end
 	function Z.kill()
-		for _, q in ipairs(Z.dots) do q.p:Destroy() end
+		for _, q in ipairs(Z.dots) do V.drop(q) end
 		Z.wide.kill() Z.bull.kill() Z.spot.kill() text:Destroy()
 	end
 	return Z
@@ -589,7 +594,7 @@ function M.open(char, o)
 			Z.hotAt, Z.hot = now + 0.08, 0
 			for _, t in ipairs(Targets.getAll(char, true)) do
 				local off = ((t.root.Position - S.aim) * FLAT).Magnitude
-				if math.abs(t.root.Position.Y - S.aim.Y) < 14 and off <= Rules.RADIUS then Z.hot = max(Z.hot, off <= Rules.BULL and 2 or 1) end
+				if math.abs(t.root.Position.Y - S.aim.Y) < 14 and off <= Rules.RADIUS * wideOf(lp) then Z.hot = max(Z.hot, off <= Rules.BULL and 2 or 1) end
 			end
 		end
 		Z.lit = clamp((Z.lit or 0) + ((Z.to == 1 and not Z.fly) and dt or -dt) / 0.2, 0, 1)

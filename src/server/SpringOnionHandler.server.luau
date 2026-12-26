@@ -1,5 +1,6 @@
 -- SpringOnionHandler: tells everybody else that somebody bounces. The jump itself is in SpringOnionClient, the look in OnionMoves.
 local Players = game:GetService("Players")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = game:GetService("ReplicatedStorage"):WaitForChild("Abilities")
 local OnionFX = Abilities:WaitForChild("OnionFX")
 
@@ -9,7 +10,7 @@ Abilities:WaitForChild("SpringOnionBounce").OnServerEvent:Connect(function(playe
 	local char = player.Character
 	if not char or not char:FindFirstChild("HumanoidRootPart") then return end
 	local now = os.clock()
-	if lastUsed[player] and now - lastUsed[player] < COOLDOWN - 0.5 then return end
+	if lastUsed[player] and now - lastUsed[player] < COOLDOWN * Up.cd(player, "spring_onion") - 0.5 then return end
 	lastUsed[player] = now
 	OnionFX:FireAllClients("bounce", char)
 end)

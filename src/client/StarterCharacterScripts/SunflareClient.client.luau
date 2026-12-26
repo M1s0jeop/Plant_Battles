@@ -1,6 +1,6 @@
 -- SunflareClient: the key of Sunflare Flash. Press to become a shining sunflower for a few seconds, press again to stop early.
 -- The server looks after creatures that stare at you (SunflareHandler), every other player's screen after its own eyes (SunMoves).
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SunflareShine = RS:WaitForChild("Abilities"):WaitForChild("SunflareShine")
@@ -10,7 +10,11 @@ local Moves = require(RS:WaitForChild("SunMoves"))
 local character = script.Parent
 local root = character:WaitForChild("HumanoidRootPart")
 local hum = character:WaitForChild("Humanoid")
-local lastUsed = -Rules.SHINE_COOLDOWN
+local COOLDOWN = Rules.SHINE_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("sunflower_flash")):Connect(Up.live(myself, "sunflower_flash", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed = -COOLDOWN
 local litAt = nil
 
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
@@ -36,11 +40,11 @@ RunService.Heartbeat:Connect(function()
 		words = string.format("%.1fs", math.max(0, Rules.SHINE_OPEN + Rules.SHINE_TIME - (tick() - litAt)))
 		if form() ~= "shine" and tick() - litAt > 1.5 then -- the server did not agree
 			over()
-			lastUsed = -Rules.SHINE_COOLDOWN
+			lastUsed = -COOLDOWN
 			return
 		end
 	end
-	_G.AbilityCooldowns["sunflower_flash"] = words and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = lastUsed, cd = Rules.SHINE_COOLDOWN }
+	_G.AbilityCooldowns["sunflower_flash"] = words and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = lastUsed, cd = COOLDOWN }
 end)
 
 UIS.InputBegan:Connect(function(input, processed)
@@ -51,7 +55,7 @@ UIS.InputBegan:Connect(function(input, processed)
 		if tick() - litAt > 0.6 then SunflareShine:FireServer(false) end
 		return
 	end
-	if tick() - lastUsed < Rules.SHINE_COOLDOWN or _G.MenuOpen then return end
+	if tick() - lastUsed < COOLDOWN or _G.MenuOpen then return end
 	if form() or character:GetAttribute("FlytrapForm") or character:GetAttribute("CombatStunned") or character:GetAttribute("WalnutStunned") or character:GetAttribute("CannonForm") or root:FindFirstChild("SwallowWeld") then return end
 	litAt = tick()
 	SunflareShine:FireServer(true)

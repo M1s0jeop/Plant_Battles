@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local PhysicsService = game:GetService("PhysicsService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local FlytrapDig = Abilities:WaitForChild("FlytrapDig")
 local FlytrapEmerge = Abilities:WaitForChild("FlytrapEmerge")
@@ -77,7 +78,7 @@ local function credit(model, player)
 end
 local function hurt(S, e, amount)
 	credit(e.model, S.player)
-	e.hum:TakeDamage(amount)
+	e.hum:TakeDamage(amount * Up.dmg(S.player, "flytrap"))
 end
 local function dodges(model) return model:GetAttribute("CombatInvuln") or model:GetAttribute("CombatParryWindow") end
 local function around(S, walls) -- everybody but yourself and your own sentries
@@ -169,16 +170,17 @@ end
 ------------------------------------------------------------ the phases
 local function toForm(S)
 	S.phase = "form"
-	S.till = os.clock() + FORM_TIME
+	S.long = FORM_TIME * Up.sp(S.player, "flytrap")
+	S.till = os.clock() + S.long
 	S.hum.WalkSpeed = FORM_SPEED
-	S.char:SetAttribute("FlytrapUntil", workspace:GetServerTimeNow() + FORM_TIME)
+	S.char:SetAttribute("FlytrapUntil", workspace:GetServerTimeNow() + S.long)
 	S.char:SetAttribute("FlytrapForm", "form")
 end
 local function finish(S)
 	if not S.phase then return end
 	local came = S.phase ~= "dig"
 	S.phase = nil
-	S.ready = os.clock() + COOLDOWN
+	S.ready = os.clock() + COOLDOWN * Up.cd(S.player, "flytrap")
 	if S.food then letGo(S, S.food, S.root.Parent and ahead(S, flat(S.root.CFrame.LookVector), 5, S.food.model) or nil) end
 	local char, hum = S.char, S.hum
 	if not char.Parent then return end
@@ -342,7 +344,7 @@ FlytrapSpit.OnServerEvent:Connect(function(player, dir) -- the key once more: sp
 	if S.phase == "chew" and S.food and not S.food.kill and S.munched and S.munched >= 1 then
 		spit(S, dir)
 		toForm(S)
-	elseif S.phase == "form" and os.clock() > S.till - FORM_TIME + 0.4 and not S.food then
+	elseif S.phase == "form" and os.clock() > S.till - S.long + 0.4 and not S.food then
 		finish(S)
 	end
 end)

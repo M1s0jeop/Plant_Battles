@@ -1,7 +1,7 @@
 -- VineCageClient: fires the Vine Cage ability when its equipped slot key is pressed.
 
 local RS = game:GetService("ReplicatedStorage")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 
 local Abilities = RS:WaitForChild("Abilities")
 local VineCage = Abilities:WaitForChild("VineCage")
@@ -9,6 +9,9 @@ local VineCage = Abilities:WaitForChild("VineCage")
 local Vines = require(RS:WaitForChild("VineMoves"))
 
 local COOLDOWN = 8
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("vine_cage")):Connect(Up.live(myself, "vine_cage", COOLDOWN, function(v) COOLDOWN = v end))
 local lastUsed = -COOLDOWN
 
 local SLOT_KEYCODES = {

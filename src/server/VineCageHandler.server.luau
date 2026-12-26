@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local VineCage = RS.Abilities:WaitForChild("VineCage")
 local VineFX = RS.Abilities:WaitForChild("VineFX") -- the vines everybody sees are drawn by VineMoves; the bars below are only the walls
@@ -108,7 +109,7 @@ end
 
 VineCage.OnServerEvent:Connect(function(caster)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "vine_cage") - 0.1 then return end
 	lastUsed[caster] = now
 
 	local casterChar = caster.Character
@@ -128,7 +129,8 @@ VineCage.OnServerEvent:Connect(function(caster)
 	local folder = Instance.new("Folder")
 	folder.Name = "VineCage_" .. caster.Name
 	folder.Parent = workspace
-	VineFX:FireAllClients("cage", casterChar, { center = center, from = casterRoot.Position, start = workspace:GetServerTimeNow(), skin = require(game:GetService("ReplicatedStorage"):WaitForChild("PlantSkins")).of(casterChar, "Vine Plant") })
+	local damage, life = ESCAPE_DAMAGE * Up.dmg(caster, "vine_cage"), CAGE_LIFETIME * Up.sp(caster, "vine_cage")
+	VineFX:FireAllClients("cage", casterChar, { life = life, center = center, from = casterRoot.Position, start = workspace:GetServerTimeNow(), skin = require(game:GetService("ReplicatedStorage"):WaitForChild("PlantSkins")).of(casterChar, "Vine Plant") })
 
 	local cageAlive = true
 
@@ -180,7 +182,7 @@ VineCage.OnServerEvent:Connect(function(caster)
 					local t = tick()
 					if not lastDamage[model] or t - lastDamage[model] > DAMAGE_COOLDOWN then
 						lastDamage[model] = t
-						human:TakeDamage(ESCAPE_DAMAGE)
+						human:TakeDamage(damage)
 					end
 
 					-- Push back toward center
@@ -226,7 +228,7 @@ VineCage.OnServerEvent:Connect(function(caster)
 
 	-- Cage lifetime: forming time + lifetime, then sink and clean up
 	local formingTime = NUM_BARS * GROW_INTERVAL + BAR_GROW_TIME
-	task.delay(formingTime + CAGE_LIFETIME, function()
+	task.delay(formingTime + life, function()
 		cageAlive = false
 		for model in pairs(trapped) do
 			if model and model.Parent then

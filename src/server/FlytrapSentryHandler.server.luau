@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local FlytrapSummon = Abilities:WaitForChild("FlytrapSummon")
 local TrapFX = Abilities:WaitForChild("TrapFX")
@@ -41,14 +42,15 @@ end
 -- o: owner (Player), from (where the seed is thrown), at (the ground), shadow (grown by a shadow clone), range, damage, heal, span, char (who is never bitten)
 local function plant(o)
 	local now = workspace:GetServerTimeNow()
+	local span = (o.span or BASE_LIFESPAN) * Up.sp(o.owner, "flytrap_sentry")
 	local model = Instance.new("Model")
 	model.Name = "FlytrapSentry"
 	model:SetAttribute("Owner", o.owner.UserId)
 	model:SetAttribute("Foot", o.at)
 	model:SetAttribute("From", o.from)
 	model:SetAttribute("Lands", now + FLIGHT)
-	model:SetAttribute("Span", o.span or BASE_LIFESPAN)
-	model:SetAttribute("DiesAt", now + FLIGHT + (o.span or BASE_LIFESPAN))
+	model:SetAttribute("Span", span)
+	model:SetAttribute("DiesAt", now + FLIGHT + span)
 	model:SetAttribute("Bites", 0)
 	model:SetAttribute("Heal", o.heal or HEAL_PER_BITE)
 	if o.shadow then model:SetAttribute("Shadow", true) model:SetAttribute("IsShadowClone", true) end
@@ -100,7 +102,7 @@ local function bite(N, now)
 		if not all[N] or not best.model.Parent or best.hum.Health <= 0 then return end
 		best.model:SetAttribute("LastHitByUserId", o.owner.UserId)
 		best.model:SetAttribute("LastHitAt", tick())
-		best.hum:TakeDamage(o.damage or BITE_DAMAGE)
+		best.hum:TakeDamage((o.damage or BITE_DAMAGE) * Up.dmg(o.owner, "flytrap_sentry"))
 		N.model:SetAttribute("Bites", N.model:GetAttribute("Bites") + 1)
 		if best.model.Name == "KiwiBall" then return end -- it bats the ball away, but there is nothing to eat
 		if not o.shadow then
@@ -135,7 +137,7 @@ end
 
 FlytrapSummon.OnServerEvent:Connect(function(caster)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "flytrap_sentry") - 0.1 then return end
 	local char = caster.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

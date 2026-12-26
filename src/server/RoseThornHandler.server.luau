@@ -4,6 +4,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("RoseRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("RoseCombat"))
 local RoseThorn = RS:WaitForChild("Abilities"):WaitForChild("RoseThorn")
 local T = Rules.THORN
@@ -11,23 +12,24 @@ local lastUsed, bleeding = {}, {} -- [player], [humanoid] = when it ends
 
 local function bleed(e, player)
 	local before = bleeding[e.hum]
-	bleeding[e.hum] = os.clock() + T.bleedTime + 0.05
+	bleeding[e.hum] = os.clock() + T.bleedTime * Up.sp(player, "rose_thorn") + 0.05
 	if before then return end -- stabbed again: it only lasts longer
 	task.spawn(function()
 		while true do
 			task.wait(T.tick)
-			if os.clock() > bleeding[e.hum] or not e.hum.Parent or e.hum.Health <= 0 or not Combat.hurt(e, player, T.bleed) then break end
+			if os.clock() > bleeding[e.hum] or not e.hum.Parent or e.hum.Health <= 0 or not Combat.hurt(e, player, T.bleed * Up.dmg(player, "rose_thorn")) then break end
 		end
 		bleeding[e.hum] = nil
 	end)
 end
 local function stab(player, char, e, back) -- true: that was the end of them
+	local power = Up.dmg(player, "rose_thorn")
 	if not back then
-		Combat.hurt(e, player, T.front)
+		Combat.hurt(e, player, T.front * power)
 		return false
 	end
-	if not Combat.hurt(e, player, T.back / 2) then return false end
-	e.hum.Health = math.max(0, e.hum.Health - T.back / 2) -- the half that nothing stops
+	if not Combat.hurt(e, player, T.back / 2 * power) then return false end
+	e.hum.Health = math.max(0, e.hum.Health - T.back / 2 * power) -- the half that nothing stops
 	if e.hum.Health <= 0 then return true end
 	bleed(e, player)
 	return false
@@ -35,7 +37,7 @@ end
 
 RoseThorn.OnServerEvent:Connect(function(player, look, model, seen)
 	local now = os.clock()
-	if lastUsed[player] and now - lastUsed[player] < T.cooldown - 0.15 then return end
+	if lastUsed[player] and now - lastUsed[player] < T.cooldown * Up.cd(player, "rose_thorn") - 0.15 then return end
 	local char, root, hum = Combat.living(player)
 	if not char or Combat.busy(char, root) then return end
 	lastUsed[player] = now

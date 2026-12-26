@@ -8,6 +8,7 @@
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local RunService = game:GetService("RunService")
 
@@ -175,7 +176,8 @@ local function applyRubyRoot(victimModel, victimRoot, victimHum, hitCount, caste
 		victimRoot.AssemblyLinearVelocity = Vector3.zero
 	end
 
-	PomFX:FireAllClients("prison", victimModel, hitCount, ROOT_DURATION)
+	local long = ROOT_DURATION * Up.sp(casterChar, "ruby_rip")
+	PomFX:FireAllClients("prison", victimModel, hitCount, long)
 
 	local released = false
 	local function release()
@@ -208,7 +210,7 @@ local function applyRubyRoot(victimModel, victimRoot, victimHum, hitCount, caste
 	end
 
 	victimHum.Died:Once(release)
-	task.delay(ROOT_DURATION, release)
+	task.delay(long, release)
 end
 
 local function cleanupSession(player, notifyClient, reason)
@@ -288,7 +290,7 @@ local function spawnVolley(session, caster, body, origin, baseDir, angles, ancho
 					if not aril.outHitSet[enemy.model] then
 						if distPointToSegment(enemy.root.Position, prevPos, nextPos) <= HIT_RADIUS then
 							aril.outHitSet[enemy.model] = true
-							enemy.hum:TakeDamage(OUTBOUND_DMG)
+							enemy.hum:TakeDamage(OUTBOUND_DMG * Up.dmg(caster, "ruby_rip"))
 							PomFX:FireAllClients("hit", enemy.model, nil, isShadow, prevPos)
 						end
 					end
@@ -409,7 +411,7 @@ local function performRecall(caster, session)
 							local n = (hitCounts[enemy.model] or 0) + 1
 							hitCounts[enemy.model] = n
 							local dmg = RECALL_DMG_TABLE[n] or 6
-							enemy.hum:TakeDamage(dmg)
+							enemy.hum:TakeDamage(dmg * Up.dmg(caster, "ruby_rip"))
 							PomFX:FireAllClients("hit", enemy.model, n, aril.isShadow, pos)
 
 							if n >= ROOT_HIT_THRESHOLD and not rootedTargets[enemy.model] then
@@ -541,7 +543,7 @@ RubyRip.OnServerEvent:Connect(function(caster, action, aimPoint)
 		if activeSessions[caster] and not activeSessions[caster].recalled then
 			return
 		end
-		if lastCooldownStart[caster] and (now - lastCooldownStart[caster]) < (COOLDOWN - 0.15) then
+		if lastCooldownStart[caster] and (now - lastCooldownStart[caster]) < (COOLDOWN * Up.cd(caster, "ruby_rip") - 0.15) then
 			return
 		end
 

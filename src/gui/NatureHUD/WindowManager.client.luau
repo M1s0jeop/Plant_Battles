@@ -1,6 +1,7 @@
 local TweenService = game:GetService("TweenService")
 local hud = script.Parent
-local sidebar = hud:WaitForChild("Sidebar")
+local sidebar = hud:FindFirstChild("Sidebar", true) -- HUDClient puts it into a drawer that can be pushed away
+while not sidebar do task.wait() sidebar = hud:FindFirstChild("Sidebar", true) end
 local layer = hud:WaitForChild("WindowsLayer")
 local shopWin = layer:WaitForChild("ShopWindow")
 local invWin = layer:WaitForChild("InvWindow")

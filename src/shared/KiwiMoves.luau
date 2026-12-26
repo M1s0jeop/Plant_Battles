@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local FX = require(RS:WaitForChild("BossFX"))
 local V = require(RS:WaitForChild("VineFX"))
 local Rules = require(RS:WaitForChild("KiwiRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local bits = require(RS:WaitForChild("VineMoves")).bits
 local mouse = require(RS:WaitForChild("BananaMoves")) -- what the mouse points at
 local plant = require(RS:WaitForChild("TrapMoves")).bits -- words, puffs, flinching
@@ -124,7 +125,7 @@ local function splash(pos, look, size, normal) -- a crown of juice that jumps up
 		local up = k < 0.32 and FX.out(k / 0.32) or 1 - FX.inn((k - 0.32) / 0.68)
 		local wide = size * (0.35 + 0.75 * FX.out(k))
 		V.put(q, cf, V3(wide, size * 1.25 * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function splat(pos, look, size, life) -- a puddle that dries up
 	local g, n = V.ground(pos, 3, 14)
@@ -135,7 +136,7 @@ local function splat(pos, look, size, life) -- a puddle that dries up
 		local out = 0.2 + 0.8 * FX.out(min(1, t / 0.2))
 		local dry = 1 - FX.smooth((t - life + 0.6) / 0.6)
 		V.put(q, cf, V3(size * out * (0.55 + 0.45 * dry), size * 0.5 * dry + 0.01, size * out * (0.55 + 0.45 * dry)))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function halves(pos, look, size, dir, power) -- the fruit splits in two, the cut faces show
 	dir = dir and dir.Magnitude > 0.05 and dir.Unit or V3(rand() - 0.5, 0.2, rand() - 0.5).Unit
@@ -149,7 +150,7 @@ local function halves(pos, look, size, dir, power) -- the fruit splits in two, t
 			at += v * dt
 			turn = A(spin.X * dt, spin.Y * dt, spin.Z * dt) * turn
 			V.put(q, C(at) * turn, size * (1 - FX.smooth((k - 0.65) / 0.35)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 local function star(pos, look, radius, dur) -- the cut face of a giant kiwi flashes up on the ground
@@ -167,7 +168,7 @@ local function star(pos, look, radius, dur) -- the cut face of a giant kiwi flas
 		face.p.Transparency = 0.12 + thin + (0.88 - thin) * FX.smooth((k - 0.18) / 0.82)
 		V.put(rays, cf * C(0, 0.5, 0) * A(0, turn - k * 0.5, 0), V3(w * 1.05, 4 * tall * (1 - k) + 0.1, w * 1.05))
 		rays.p.Transparency = 0.1 + thin + (0.9 - thin) * k ^ 0.8
-	end, function() face.p:Destroy() rays.p:Destroy() end)
+	end, function() V.drop(face) V.drop(rays) end)
 end
 local function wheels(pos, look, n, from, to, size, dur) -- slices that roll away in all directions
 	local turn = rand() * 6
@@ -185,7 +186,7 @@ local function wheels(pos, look, n, from, to, size, dur) -- slices that roll awa
 			local shrink = 1 - FX.smooth((k - 0.7) / 0.3)
 			local hop = math.abs(sin(k * pi * 2.5)) * 1.4 * (1 - k)
 			V.put(q, CFrame.fromMatrix(V3(pos.X + d.X * r, y0 + (y1 - y0) * FX.out(k) + s * 0.5 * shrink + hop, pos.Z + d.Z * r), d, axis) * A(0, -(r - from) / (s * 0.5), 0) * A(lean * k, 0, 0), s * shrink * min(1, k * 9) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 local function smack(model, dir, look, hard) -- somebody is hit: the body gives way, juice on the other side
@@ -210,6 +211,7 @@ function M.push(body, pushed, shadow, now) -- now: your own, started with the ke
 	local own = body == lp.Character
 	if own and now then startedAt.push = os.clock() end
 	local look = lookOf(shadow)
+	local wide = Rules.PUSH_RADIUS * Up.sp(body, "kiwi_disengage")
 	if now or not own or os.clock() - startedAt.push > 1.5 then -- your own is already on its way
 		V.pose(body, BITE)
 		if not bits.far(root.Position, 220) then
@@ -220,7 +222,7 @@ function M.push(body, pushed, shadow, now) -- now: your own, started with the ke
 				FX.run(0.08, function(k)
 					if not root.Parent then return end
 					V.put(q, root.CFrame * C(0, 0.9, -1.5) * A(0, 0, pi / 2), V3(1.5 + k * 0.7, 1.6 - k * 0.7, 1.5 + k * 0.7))
-				end, function() q.p:Destroy() end)
+				end, function() V.drop(q) end)
 			end
 			FX.after(0.08, function()
 				if not root.Parent then return end
@@ -230,9 +232,9 @@ function M.push(body, pushed, shadow, now) -- now: your own, started with the ke
 					splash(at - UP * 2.6, look, 5)
 				end
 				star(at, look, 11, 0.62)
-				wheels(at, look, 9, 2.5, Rules.PUSH_RADIUS - 1, 3, 0.62)
-				bits.wave(at - UP * 2.7, look.glow, 4, Rules.PUSH_RADIUS * 2.1, 0.42, 3)
-				FX.after(0.07, function() bits.wave(at - UP * 2.5, look.juice, 3, Rules.PUSH_RADIUS * 1.7, 0.42, 2) end)
+				wheels(at, look, 9, 2.5, wide - 1, 3, 0.62)
+				bits.wave(at - UP * 2.7, look.glow, 4, wide * 2.1, 0.42, 3)
+				FX.after(0.07, function() bits.wave(at - UP * 2.5, look.juice, 3, wide * 1.7, 0.42, 2) end)
 				if hide then -- from your own eyes only what flies away in front of you, small
 					drops(at + root.CFrame.LookVector * 4 - UP * 2, look, 9, 0.4, 24, root.CFrame.LookVector * 16)
 				else
@@ -274,7 +276,7 @@ local function opened(look) -- a kiwi cut in the middle: two halves with a slice
 		V.put(K.s, cf, size)
 	end
 	function K.clear(v) for _, q in ipairs({ K.a, K.b, K.s }) do q.p.Transparency = v end end
-	function K.kill() for _, q in ipairs({ K.a, K.b, K.s }) do q.p:Destroy() end end
+	function K.kill() for _, q in ipairs({ K.a, K.b, K.s }) do V.drop(q) end end
 	return K
 end
 M.bits.opened = opened
@@ -444,7 +446,7 @@ function M.pitch(char) -- the throw itself starts with the key
 		if H.over or not char.Parent then H.job.stop = true return end
 		H.pos = V.hand(char, "Right") or H.pos
 		if H.pos then V.put(H.q, C(H.pos) * A(t * 6, 0, t * 4), mineFirst(char) and 0.01 or 1.5 * FX.back(min(1, t / 0.1))) end
-	end, function() H.q.p:Destroy() if handful[char] == H then handful[char] = nil end end)
+	end, function() V.drop(H.q) if handful[char] == H then handful[char] = nil end end)
 end
 function M.crush(char, id) -- the key again: your fist closes, the ball swells up at once
 	V.pose(char, CRUSH)
@@ -473,10 +475,10 @@ local function shed(B, dir, power) -- the piece of skin that was hit comes off
 		at += v * dt
 		cf *= A(spin.X * dt, spin.Y * dt, spin.Z * dt)
 		V.put(q, C(at) * cf, size * (1 - FX.smooth((k - 0.55) / 0.45)) + 0.01)
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function dress(B, juice) -- what grows out of it when it soaks up another plant's juice
-	for _, d in ipairs(B.decor) do d.q.p:Destroy() end
+	for _, d in ipairs(B.decor) do V.drop(d.q) end
 	B.decor, B.dressed = {}, os.clock()
 	local j = JUICE[juice]
 	if not j or B.shadow then return end
@@ -492,10 +494,10 @@ local function clear(B)
 	B.cleared, B.over = true, true
 	if balls[B.id] == B then balls[B.id] = nil end
 	if B.ribbon then B.ribbon.stop = true end
-	if B.small then B.small.p:Destroy() end
-	if B.flesh then B.flesh.p:Destroy() end
-	for _, q in pairs(B.skins) do q.p:Destroy() end
-	for _, d in ipairs(B.decor) do d.q.p:Destroy() end
+	if B.small then V.drop(B.small) end
+	if B.flesh then V.drop(B.flesh) end
+	for _, q in pairs(B.skins) do V.drop(q) end
+	for _, d in ipairs(B.decor) do V.drop(d.q) end
 	if B.mark then B.mark.kill() end
 end
 local function thump(B, at, normal, power) -- it bounced off something
@@ -592,8 +594,9 @@ function M.swell(id, model, pos, vel)
 	if not B then return end
 	local now = os.clock()
 	correct(B, pos, vel)
-	B.live, B.model, B.ends = now, model, now + (B.shadow and Rules.BALL_LIFE * 0.6 or Rules.BALL_LIFE)
-	B.small.p:Destroy()
+	B.long = Up.sp(game:GetService("Players"):GetPlayerByUserId(B.thrower or 0), "kiwi_toss")
+	B.live, B.model, B.ends = now, model, now + B.long * (B.shadow and Rules.BALL_LIFE * 0.6 or Rules.BALL_LIFE)
+	V.drop(B.small)
 	B.small = nil
 	B.flesh = V.piece("kwFlesh", B.look.juice)
 	for i = 1, 6 do B.skins[i] = V.piece("kwSkin", B.look.tint) end
@@ -621,7 +624,7 @@ function M.hit(id, pos, vel, charges, juice, owner, char, cannon)
 	B.was, B.painted, B.flash, B.bump, B.hold = B.flesh.p.Color, now, now, now, now + (cannon and 0.09 or 0.05)
 	B.look, B.juice, B.owner = new, juice, owner
 	B.S.slick = juice == "Slick"
-	B.ends = min(B.live + Rules.BALL_MAX_LIFE, B.ends + Rules.BALL_HIT_LIFE)
+	B.ends = min(B.live + Rules.BALL_MAX_LIFE * (B.long or 1), B.ends + Rules.BALL_HIT_LIFE)
 	if changed then dress(B, juice) end
 	for _ = B.charges + 1, charges do shed(B, -dir, 22) end
 	local full = charges >= Rules.BALL_CHARGES and B.charges < Rules.BALL_CHARGES
@@ -756,7 +759,7 @@ function M.limp(id, pos) -- nobody burst it: the air goes out
 	FX.run(0.8, function(k, t)
 		local s = r * 1.9 * (1 - FX.smooth(k) * 0.95)
 		V.put(q, C(pos.X + sin(t * 40) * 0.12 * (1 - k), y + s * 0.5, pos.Z) * cf, V3(s, s, s))
-	end, function() q.p:Destroy() plant.puff(V3(pos.X, y + 0.5, pos.Z), look.bright, 4, 2) end)
+	end, function() V.drop(q) plant.puff(V3(pos.X, y + 0.5, pos.Z), look.bright, 4, 2) end)
 	drops(pos, look, 5, 0.5, 12)
 	splat(pos, look, 3, 2)
 end

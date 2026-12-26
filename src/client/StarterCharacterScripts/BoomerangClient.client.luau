@@ -2,7 +2,7 @@
 -- also in third person. While a boomerang is out, the key is locked until it returns; hold it and the next one is charged as soon as it is caught.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -16,6 +16,7 @@ local BoomerangThrow = Abilities:WaitForChild("BoomerangThrow")
 local BoomerangReturn = Abilities:WaitForChild("BoomerangReturn")
 local Moves = require(RS:WaitForChild("BananaMoves"))
 local Path = require(RS:WaitForChild("BananaPath"))
+local Up = require(RS:WaitForChild("Upgrades"))
 
 local MAX_CHARGE_TIME = 1.2   -- seconds to reach full charge/range
 local charging = false
@@ -87,7 +88,7 @@ RunService.RenderStepped:Connect(function()
 	held.k = k
 	local dir = Moves.throwDir(char)
 	face(dir)
-	local dist, wall = Path.reach(Path.hand(root), dir, Path.range(k), { char })
+	local dist, wall = Path.reach(Path.hand(root), dir, Path.range(k) * Up.sp(player, "banana_boomerang"), { char })
 	line.set(Path.hand(root), dir, dist, wall)
 end)
 
@@ -135,7 +136,7 @@ UIS.InputEnded:Connect(function(input)
 	outThere, thrownAt = true, tick()
 	face(dir)
 	-- your own screen does not wait for the server: the same flight is calculated on both sides
-	local dist, wall = Path.reach(Path.hand(root), dir, Path.range(frac), { char })
+	local dist, wall = Path.reach(Path.hand(root), dir, Path.range(frac) * Up.sp(player, "banana_boomerang"), { char })
 	Moves.rang(nil, char, Path.hand(root), dir, dist, wall)
 	BoomerangThrow:FireServer(dir, frac, point)
 	task.delay(0.3, function() if not charging then relax() end end)

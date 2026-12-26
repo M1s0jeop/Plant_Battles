@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- phone or not, and how big its screen is
 local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -19,15 +20,18 @@ hud.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 local Prog = require(RS:WaitForChild("PlantProgression"))
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local P = UI.Palette
+local Drawer = require(game:GetService("ReplicatedStorage"):WaitForChild("Drawer")) -- the buttons can be pushed off the screen
 
 -- ============================================================
 -- 1. LEFT VERTICAL CHUNKY CARTOON RAIL (6-TILE SIDEBAR)
 -- ============================================================
 local sidebar = hud:WaitForChild("Sidebar")
+sidebar.Parent = Drawer.frame("Left", hud)
+Drawer.tabIn("Left", hud)
 sidebar.BackgroundTransparency = 1
 sidebar.AnchorPoint = Vector2.new(0, 0.5)
 sidebar.Position = UDim2.new(0, 14, 0.44, 0)
-sidebar.Size = UDim2.new(0, 68, 0, 392)
+sidebar.Size = UDim2.new(0, 68, 0, 326) -- the skins and the weapons are on the right (WeaponClient)
 
 local sbLayout = sidebar:FindFirstChildOfClass("UIListLayout")
 if sbLayout then
@@ -53,9 +57,6 @@ end
 
 ensureSidebarBtn("SeedsBtn")
 ensureSidebarBtn("GuideBtn")
-ensureSidebarBtn("SkinsBtn").MouseButton1Click:Connect(function()
-	if _G.ToggleSkins then _G.ToggleSkins() end
-end)
 
 local SETTINGS_FACE = Color3.fromRGB(116, 102, 232)
 local SETTINGS_LIP = Color3.fromRGB(68, 56, 158)
@@ -71,7 +72,6 @@ local function applySidebarStyles()
 	applySidebarTile(sidebar:FindFirstChild("SeedsBtn"), UI.Icons.seeds, "SEEDS", P.EmeraldFace, P.EmeraldLip, 1)
 	applySidebarTile(sidebar:FindFirstChild("ShopBtn"), UI.Icons.shop, "SHOP", P.GoldFace, P.GoldLip, 2)
 	applySidebarTile(sidebar:FindFirstChild("InvBtn"), UI.Icons.skills, "SKILLS", P.SkyFace, P.SkyLip, 3)
-	applySidebarTile(sidebar:FindFirstChild("SkinsBtn"), UI.Icons.skins, "SKINS", Color3.fromRGB(255, 118, 150), Color3.fromRGB(176, 42, 88), 4)
 	applySidebarTile(sidebar:FindFirstChild("GuideBtn"), UI.Icons.guide, "GUIDE", P.BerryFace, P.BerryLip, 5)
 	applySidebarTile(sidebar:FindFirstChild("SettingsBtn"), UI.Icons.settings, "SETTINGS", SETTINGS_FACE, SETTINGS_LIP, 6)
 end
@@ -107,7 +107,7 @@ local guideModal = UI.makeModalWindow(guideDim, {
 	title = "HOW TO PLAY",
 	headerIcon = UI.Icons.guide,
 	width = 536,
-	height = 546,
+	height = 640,
 	position = UDim2.new(0.5, 0, 0.46, 0),
 	headerFaceColor = P.SkyFace,
 	headerLipColor = P.SkyLip,
@@ -203,16 +203,29 @@ makeSectionLabel(guideModal.body, "GET RARE PLANTS", 48, gz)
 makeGuideRow(guideModal.body, 70, "FIGHT", P.CrimsonFace, "Players, rivals, camps and bosses all drop pollen. Beaten players drop everything they carry!", gz)
 makeGuideRow(guideModal.body, 114, "HIVE", P.TealFace, "Pour 10 or more into a glowing hive for a seed pack. Used hives fall asleep, others wake up", gz)
 makeGuideRow(guideModal.body, 158, "FLOWER", P.BerryFace, "Every few minutes the Heartbloom opens. Stand in its ring alone to fill up fast", gz)
+makeGuideRow(guideModal.body, 202, "EGG", P.GoldFace, "Bosses drop weapon eggs, and one falls from the sky in the middle. Carry it to your garden before someone beats you!", gz)
 
-makeSectionLabel(guideModal.body, "COMBAT CONTROLS", 206, gz)
-makeGuideRow(guideModal.body, 228, "CLICK", P.EmeraldFace, "4-Hit Plant Combo (4th hit knocks enemies away)", gz)
-makeGuideRow(guideModal.body, 272, "C  /  V", P.SkyFace, "C: Dodge Dash  •  V: Block / Perfect Parry  •  SHIFT: Sprint (uses mana)", gz)
-makeGuideRow(guideModal.body, 316, "Q E R F", P.GoldFace, "Cast equipped plant abilities  •  M: Plant Loadout", gz)
+makeSectionLabel(guideModal.body, "COMBAT CONTROLS", 250, gz)
+local phone = Keys.touch()
+makeGuideRow(guideModal.body, 272, phone and "HIT" or "CLICK", P.EmeraldFace, (phone and "The big red button: " or "") .. "4-Hit Plant Combo (4th hit knocks enemies away)", gz)
+makeGuideRow(guideModal.body, 316, phone and "MOVE" or "C  /  V", P.SkyFace, phone and "DASH dodges  •  BLOCK just before a hit is a perfect parry  •  RUN uses mana" or "C: Dodge Dash  •  V: Block / Perfect Parry  •  SHIFT: Sprint (uses mana)", gz)
+makeGuideRow(guideModal.body, 360, phone and "ABILITY" or "Q E R F", P.GoldFace, phone and "Tap: aims by itself  •  Pull the button: aim yourself  •  Let go on the X: cancel" or "Cast equipped plant abilities  •  M: Plant Loadout", gz)
 
-makeSectionLabel(guideModal.body, "PLANT COMBO SYNERGIES", 364, gz)
-makeGuideRow(guideModal.body, 386, "ROSE", P.BerryFace, "Crimson Waltz mark -> step behind them -> Rose Thorn backstab -> Thorn Slash!", gz, UI.PlantIcons["Rose Bush"])
-makeGuideRow(guideModal.body, 430, "NUT", Color3.fromRGB(185, 130, 62), "Walnut Wall + Shellbreaker = Bowling!  •  Smash trees for longer charges", gz, UI.PlantIcons["Walnut"])
-makeGuideRow(guideModal.body, 474, "POME", P.CrimsonFace, "Deploy Shadow Clone -> converging Ruby Rip crystal pulls!", gz, UI.PlantIcons["Pomegranate Tree"])
+makeSectionLabel(guideModal.body, "PLANT COMBO SYNERGIES", 408, gz)
+makeGuideRow(guideModal.body, 430, "ROSE", P.BerryFace, "Crimson Waltz mark -> step behind them -> Rose Thorn backstab -> Thorn Slash!", gz, UI.PlantIcons["Rose Bush"])
+makeGuideRow(guideModal.body, 474, "NUT", Color3.fromRGB(185, 130, 62), "Walnut Wall + Shellbreaker = Bowling!  •  Smash trees for longer charges", gz, UI.PlantIcons["Walnut"])
+makeGuideRow(guideModal.body, 518, "POME", P.CrimsonFace, "Deploy Shadow Clone -> converging Ruby Rip crystal pulls!", gz, UI.PlantIcons["Pomegranate Tree"])
+
+do -- Pip, the guide for new players, can be called back at any time
+	local call = UI.makeButton({ name = "CallPip", parent = guideModal.body, size = UDim2.new(0, 168, 0, 40), position = UDim2.new(1, -16, 0, 567), anchorPoint = Vector2.new(1, 0), text = "CALL PIP", textSize = 17, maxTextSize = 17, minTextSize = 9, faceColor = P.GoldFace, lipColor = P.GoldLip, cornerRadius = 10, lipHeight = 4, strokeThickness = 2.6, textStrokeThickness = 1.8, zIndex = gz + 4 })
+	local hint = makeSectionLabel(guideModal.body, "Lost? Pip shows you the way. And your plants keep growing while you are away!", 565, gz)
+	hint.Size, hint.TextWrapped, hint.TextColor3 = UDim2.new(1, -222, 0, 40), true, P.CreamText
+	player:GetAttributeChangedSignal("PipStep"):Connect(function() call:setText(player:GetAttribute("PipStep") and "SEND PIP HOME" or "CALL PIP") end)
+	call.root.MouseButton1Click:Connect(function()
+		if _G.TogglePip then _G.TogglePip() end
+		guideGui.Enabled = false
+	end)
+end
 
 -- SETTINGS MODAL
 local settingsGui = gui:FindFirstChild("SettingsGui")
@@ -239,7 +252,7 @@ local settingsModal = UI.makeModalWindow(settingsDim, {
 	name = "SettingsModal",
 	title = "SETTINGS",
 	width = 524,
-	height = 486,
+	height = 532,
 	position = UDim2.new(0.5, 0, 0.43, 0),
 	headerFaceColor = SETTINGS_FACE,
 	headerLipColor = SETTINGS_LIP,
@@ -323,6 +336,11 @@ local scenesToggle = UI.makeToggle(scenesRow, initSettings.bossScenes, function(
 	UI.setSetting("bossScenes", on)
 end, sz + 2)
 
+local lightRow = makeSettingsRow(380, 40, "Light Effects")
+local lightToggle = UI.makeToggle(lightRow, initSettings.lightEffects, function(on)
+	UI.setSetting("lightEffects", on)
+end, sz + 2)
+
 local resetBtnApi = UI.makeButton({
 	name = "ResetDefaultsBtn",
 	parent = settingsModal.body,
@@ -348,6 +366,7 @@ local function syncSettingsUI(s)
 	popupsToggle:setValue(s.damagePopups, false)
 	shakeToggle:setValue(s.screenShake, false)
 	scenesToggle:setValue(s.bossScenes, false)
+	lightToggle:setValue(s.lightEffects, false)
 end
 UI.onSettingsChanged(syncSettingsUI)
 
@@ -438,14 +457,54 @@ if curLayout then curLayout.SortOrder = Enum.SortOrder.LayoutOrder end
 
 -- the sidebar and the bars share the left edge: on a small screen both get smaller
 local sideScale, barScale = Instance.new("UIScale", sidebar), Instance.new("UIScale", currencies)
+local barsWere = { currencies.AnchorPoint, currencies.Position, currencies.Size }
+local sideAlign, sideAlignY = sbLayout and sbLayout.HorizontalAlignment, sbLayout and sbLayout.VerticalAlignment
+local GuiService = game:GetService("GuiService")
+local pill = UDim2.new(0, 212, 0, 42) -- one of the bars
+local refreshNumbers -- further down
+local function short(n) return n >= 1e6 and string.format("%.1fM", n / 1e6) or n >= 1e5 and math.floor(n / 1000) .. "K" or tostring(n) end
+local function fitTab() -- where the tab stands: right behind the last button on a phone, next to the middle of the column on a PC
+	local x, y0, y1 = 0, math.huge, 0
+	for _, b in ipairs(sidebar:GetChildren()) do
+		if b:IsA("GuiObject") and b.Visible then
+			local p = b.AbsolutePosition - sidebar.Parent.AbsolutePosition
+			x, y0, y1 = math.max(x, p.X + b.AbsoluteSize.X), math.min(y0, p.Y), math.max(y1, p.Y + b.AbsoluteSize.Y)
+		end
+	end
+	if x > 0 then Drawer.place("Left", x + 4, (y0 + y1) / 2, Keys.touch() and 0.72 * Keys.screen() or 1) end
+end
 local function fitLeft()
+	task.delay(0.1, fitTab)
+	local phone = Keys.touch()
 	local h = hud.AbsoluteSize.Y
-	local s = math.clamp((h - 40) / 545, 0.55, 1)
+	pill = UDim2.new(0, phone and 96 or 212, 0, 42) -- on a phone only the picture and the number
+	for _, f in ipairs({ goldFrame, jarFrame, seedsFrame }) do
+		f.Size = pill
+		local plus = f:FindFirstChild("PlusBtn", true)
+		if plus then plus.Visible = not phone end
+		f.Val.Size = UDim2.new(1, phone and -50 or -88, 1, 0)
+	end
+	if curLayout then curLayout.FillDirection, curLayout.VerticalAlignment = phone and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical, phone and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Bottom end
+	if sbLayout then sbLayout.FillDirection, sbLayout.HorizontalAlignment, sbLayout.VerticalAlignment = phone and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical, phone and Enum.HorizontalAlignment.Left or sideAlign, phone and Enum.VerticalAlignment.Top or sideAlignY end
+	if refreshNumbers then refreshNumbers() end
+	if phone then -- Roblox puts the thumbstick wherever a thumb lands in the lower two thirds of the left side: no button may be there. So one row above it
+		local k = Keys.screen()
+		sideScale.Scale, barScale.Scale = 0.7 * k, 0.66 * k
+		sidebar.AnchorPoint, sidebar.Position, sidebar.Size = Vector2.zero, UDim2.fromOffset(8 * k, math.max(60 * k, 60)), UDim2.fromOffset(340, 60) -- below the buttons of Roblox itself, those do not shrink
+		currencies.AnchorPoint, currencies.Position = Vector2.zero, UDim2.fromOffset(GuiService.TopbarInset.Min.X + 16 * k, 12)
+		currencies.Size = UDim2.fromOffset(500, 44)
+		return
+	end
+	sidebar.AnchorPoint, sidebar.Size = Vector2.new(0, 0.5), UDim2.new(0, 68, 0, 326)
+	currencies.AnchorPoint, currencies.Position, currencies.Size = barsWere[1], barsWere[2], barsWere[3]
+	local s = math.clamp((h - 40) / 479, 0.55, 1)
 	sideScale.Scale, barScale.Scale = s, s
-	sidebar.Position = UDim2.new(0, 14, 0, math.floor(math.min(h * 0.44, h - 24 - (146 + 196) * s)))
+	sidebar.Position = UDim2.new(0, 14, 0, math.floor(math.min(h * 0.44, h - 24 - (146 + 163) * s)))
 end
 hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitLeft)
-fitLeft()
+Keys.Changed:Connect(fitLeft)
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(fitLeft)
+task.defer(fitLeft) -- when the bars below are finished
 
 UI.styleStatBar(jarFrame, jarLbl, UI.Icons.nectar, Color3.fromRGB(255, 172, 66), Color3.fromRGB(190, 100, 20), Color3.fromRGB(255, 206, 120), function()
 	if _G.ToggleQuests then _G.ToggleQuests() end -- that is where most of it comes from
@@ -453,10 +512,10 @@ end)
 local lastJar
 local function updateJar()
 	local n = player:GetAttribute("NectarJar") or 0
-	jarLbl.Text = n .. " NECTAR"
+	jarLbl.Text = Keys.touch() and short(n) or n .. " NECTAR"
 	if lastJar and n > lastJar then
-		jarFrame.Size = UDim2.new(0, 222, 0, 46)
-		TweenService:Create(jarFrame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 212, 0, 42) }):Play()
+		jarFrame.Size = pill + UDim2.fromOffset(10, 4)
+		TweenService:Create(jarFrame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = pill }):Play()
 	end
 	lastJar = n
 end
@@ -476,11 +535,11 @@ local function updateStats()
 	if ls then
 		local n = ls:FindFirstChild("Gold")
 		if n then
-			goldLbl.Text = "$ " .. tostring(n.Value)
+			goldLbl.Text = Keys.touch() and short(n.Value) or "$ " .. tostring(n.Value)
 			if lastMoney >= 0 and n.Value > lastMoney then
-				goldFrame.Size = UDim2.new(0, 222, 0, 46)
+				goldFrame.Size = pill + UDim2.fromOffset(10, 4)
 				TweenService:Create(goldFrame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Size = UDim2.new(0, 212, 0, 42),
+					Size = pill,
 				}):Play()
 			end
 			lastMoney = n.Value
@@ -488,10 +547,11 @@ local function updateStats()
 
 		local s = ls:FindFirstChild("Seeds")
 		if s then
-			seedsLbl.Text = tostring(s.Value) .. " SEEDS"
+			seedsLbl.Text = Keys.touch() and short(s.Value) or tostring(s.Value) .. " SEEDS"
 		end
 	end
 end
+refreshNumbers = function() updateJar() updateStats() end
 
 player.ChildAdded:Connect(function(c)
 	if c.Name == "leaderstats" then
@@ -538,7 +598,9 @@ local function fitShopWin()
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local vp = cam.ViewportSize
-	local s = math.clamp(math.min((vp.X - 48) / 688, (vp.Y - 170) / 450, 1), 0.45, 1)
+	local low = vp.Y < 520 -- a phone: it may fill the whole height
+	if low then shopWin.Position = UDim2.fromScale(0.5, 0.5) end
+	local s = math.clamp(math.min((vp.X - 48) / 688, (vp.Y - (low and 30 or 170)) / 450, 1), 0.45, 1)
 	shopScale.Scale = s
 	shopWin:SetAttribute("TargetScale", s)
 end
@@ -892,8 +954,11 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, plr)
 	end
 end)
 
-local wasNearGardener = false
-RunService.Heartbeat:Connect(function()
+local wasNearGardener, shopLook = false, 0
+RunService.Heartbeat:Connect(function(dt)
+	shopLook += dt
+	if shopLook < 0.12 then return end
+	shopLook = 0
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local map = workspace:FindFirstChild("Map")

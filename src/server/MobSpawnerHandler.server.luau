@@ -1,5 +1,4 @@
--- MobSpawnerHandler: Spawns and controls Dark Woods, Sapphire Glade, Dark Forge, and Reimagined Jungle Mobs, Camps & Bosses.
--- Includes League-inspired fast-respawn Biome-Themed Jungle Camps: Raptors Swarm, 3-Tier Splitting Krugs, and Healing Bog/Spore/Frost Gromp.
+-- MobSpawnerHandler: raptor swarms, krugs that split, and the bosses. All other creatures: BiomeMobs.
 -- Integrates with CombatGrowthTracker, leaderstats.Gold, _G.AddCombatGrowth, and _G.AddPack.
 
 local Players = game:GetService("Players")
@@ -22,6 +21,8 @@ local function mobHit(hum, amount)
 		if c:IsA("ForceField") and c.Name ~= "PvPShield" then return end
 	end
 	hum.Parent:SetAttribute("NoCredit", os.clock()) -- so no player gets paid for it
+	local plr = game:GetService("Players"):GetPlayerFromCharacter(hum.Parent)
+	if plr and plr:GetAttribute("Newcomer") then amount *= 0.5 end -- still in the first chapter (QuestService)
 	hum.Health = math.max(0, hum.Health - amount)
 end
 
@@ -77,7 +78,6 @@ local CAMP_VARIANTS = {
 	Twilight = {
 		prefix = "Twilight",
 		raptorPrefix = "Shadowfeather",
-		grompPrefix = "Nightcap",
 		bodyColor = Color3.fromRGB(78, 44, 126),
 		secondaryColor = Color3.fromRGB(48, 28, 82),
 		accentColor = Color3.fromRGB(212, 86, 255),
@@ -94,98 +94,24 @@ local CAMP_VARIANTS = {
 	Frost = {
 		prefix = "Glacier",
 		krugPrefix = "Glacier",
-		grompPrefix = "Frostbelly",
 		bodyColor = Color3.fromRGB(116, 162, 202),
 		secondaryColor = Color3.fromRGB(72, 108, 144),
 		accentColor = Color3.fromRGB(98, 226, 255),
 		particleColor = Color3.fromRGB(138, 235, 255),
 	},
-	Emerald = {
-		prefix = "Mire",
-		grompPrefix = "Mire Bog",
-		bodyColor = Color3.fromRGB(54, 126, 76),
-		secondaryColor = Color3.fromRGB(36, 88, 54),
-		accentColor = Color3.fromRGB(128, 248, 96),
-		particleColor = Color3.fromRGB(105, 242, 118),
-	},
+}
+
+-- what grows on a krug, and the colour of its stone. The meshes are in the place file (source: tools/map/basin/Props.luau)
+local protos = game:GetService("ServerStorage"):WaitForChild("BasinKit").Protos
+local WHITE = Color3.new(1, 1, 1)
+local KRUG_LOOK = {
+	Mossback = { mesh = "krugMoss", stone = Color3.fromRGB(150, 158, 150), dark = Color3.fromRGB(118, 126, 122), growth = WHITE },
+	Frost = { mesh = "krugGems", stone = Color3.fromRGB(150, 184, 214), dark = Color3.fromRGB(110, 146, 182), growth = Color3.fromRGB(130, 232, 255) },
+	Sunstone = { mesh = "krugGems", stone = Color3.fromRGB(206, 146, 98), dark = Color3.fromRGB(170, 112, 76), growth = Color3.fromRGB(255, 200, 70) },
 }
 
 -- Mob, Jungle Camp & Boss Definitions
 local MOB_DEFS = {
-	-- Existing Biome Guards (snappier respawns)
-	ShadowBramble = {
-		displayName = "Shadow Bramble",
-		maxHealth = 130,
-		walkSpeed = 13,
-		scale = 1.0,
-		damage = 10,
-		attackRange = 6.2,
-		attackCooldown = 1.35,
-		aggroRange = 35,
-		leashRange = 48,
-		respawnTime = 11,
-		bonusNectar = 40,
-		bonusGrowth = 25,
-		bodyColor = Color3.fromRGB(46, 34, 56),
-		secondaryColor = Color3.fromRGB(32, 22, 38),
-		accentColor = Color3.fromRGB(175, 85, 255),
-		particleColor = Color3.fromRGB(170, 80, 255),
-	},
-	CorruptedTreant = {
-		displayName = "Corrupted Treant",
-		maxHealth = 185,
-		walkSpeed = 11,
-		scale = 1.28,
-		damage = 14,
-		attackRange = 7.0,
-		attackCooldown = 1.5,
-		aggroRange = 36,
-		leashRange = 50,
-		respawnTime = 13,
-		bonusNectar = 55,
-		bonusGrowth = 35,
-		bodyColor = Color3.fromRGB(58, 40, 30),
-		secondaryColor = Color3.fromRGB(72, 38, 95),
-		accentColor = Color3.fromRGB(195, 95, 255),
-		particleColor = Color3.fromRGB(185, 90, 255),
-	},
-	SapphireShardling = {
-		displayName = "Sapphire Shardling",
-		maxHealth = 160,
-		walkSpeed = 13.5,
-		scale = 1.08,
-		damage = 12,
-		attackRange = 6.5,
-		attackCooldown = 1.3,
-		aggroRange = 36,
-		leashRange = 48,
-		respawnTime = 12,
-		bonusNectar = 50,
-		bonusGrowth = 30,
-		bodyColor = Color3.fromRGB(34, 50, 76),
-		secondaryColor = Color3.fromRGB(24, 36, 56),
-		accentColor = Color3.fromRGB(65, 175, 255),
-		particleColor = Color3.fromRGB(80, 190, 255),
-	},
-	ObsidianConstruct = {
-		displayName = "Forge Construct",
-		maxHealth = 210,
-		walkSpeed = 11.5,
-		scale = 1.32,
-		damage = 16,
-		attackRange = 7.2,
-		attackCooldown = 1.45,
-		aggroRange = 38,
-		leashRange = 52,
-		respawnTime = 14,
-		bonusNectar = 65,
-		bonusGrowth = 42,
-		bodyColor = Color3.fromRGB(28, 24, 36),
-		secondaryColor = Color3.fromRGB(42, 34, 52),
-		accentColor = Color3.fromRGB(255, 115, 45),
-		particleColor = Color3.fromRGB(195, 85, 255),
-	},
-
 	-- 1. League-Style Raptors Swarm Camp (1 Alpha + 4 Hatchlings, fast 8s camp respawn)
 	RaptorAlpha = {
 		displayName = "Crimson Razorbeak",
@@ -294,56 +220,6 @@ local MOB_DEFS = {
 		particleColor = Color3.fromRGB(128, 242, 142),
 	},
 
-	-- 3. League-Style Solo Frog / Gromp Camp (chunky Spore-Toad, hop lunge + enraged start + heals killer +20 HP, 8.5s respawn)
-	BogGromp = {
-		displayName = "Bog Gromp",
-		archetype = "Gromp",
-		maxHealth = 115,
-		walkSpeed = 12.5,
-		scale = 1.38,
-		damage = 9,
-		attackRange = 6.8,
-		attackCooldown = 1.30,
-		enragedCooldown = 0.82,
-		hopCooldown = 6.0,
-		healOnKill = 20,
-		aggroRange = 35,
-		leashRange = 46,
-		respawnTime = 8.5,
-		bonusNectar = 34,
-		bonusGrowth = 22,
-		killScale = 1.0,
-		bodyColor = Color3.fromRGB(56, 134, 82),
-		secondaryColor = Color3.fromRGB(38, 96, 58),
-		accentColor = Color3.fromRGB(138, 255, 96),
-		particleColor = Color3.fromRGB(115, 248, 125),
-	},
-
-	-- 4. Dark-Biome Solo Wolf Camp (Umbral Dire-Wolf: fast prowling pounce + enraged bite + heals killer +20 HP, 8.5s respawn)
-	ShadowWolf = {
-		displayName = "Umbral Dire-Wolf",
-		archetype = "Wolf",
-		maxHealth = 115,
-		walkSpeed = 14.2,
-		scale = 1.15,
-		damage = 10,
-		attackRange = 6.4,
-		attackCooldown = 1.15,
-		enragedCooldown = 0.78,
-		pounceCooldown = 5.5,
-		healOnKill = 20,
-		aggroRange = 36,
-		leashRange = 48,
-		respawnTime = 8.5,
-		bonusNectar = 34,
-		bonusGrowth = 22,
-		killScale = 1.0,
-		bodyColor = Color3.fromRGB(34, 26, 52),
-		secondaryColor = Color3.fromRGB(54, 38, 84),
-		accentColor = Color3.fromRGB(198, 86, 255),
-		particleColor = Color3.fromRGB(192, 82, 255),
-	},
-
 	-- World Bosses
 	SapphireGolemBoss = {
 		displayName = "Frostbite Colossus [BOSS]",
@@ -416,11 +292,6 @@ local function resolveDefWithVariant(baseDef, variantName)
 		else
 			copy.displayName = p .. " Pebble"
 		end
-	elseif baseDef.archetype == "Gromp" then
-		local p = v.grompPrefix or v.prefix
-		copy.displayName = p .. " Gromp"
-	elseif baseDef.archetype == "Wolf" then
-		copy.displayName = "Umbral Dire-Wolf"
 	end
 	return copy
 end
@@ -590,13 +461,9 @@ local function buildMobModel(mobType, def, spawnCFrame)
 	local arch = def.archetype
 	local rootYOffset = (arch == "Raptor" and 2.35 * s)
 		or (arch == "Krug" and 2.35 * s)
-		or (arch == "Gromp" and 2.15 * s)
-		or (arch == "Wolf" and 2.45 * s)
 		or (3.0 * s)
 	local hipHeight = (arch == "Raptor" and 1.35 * s)
 		or (arch == "Krug" and 1.25 * s)
-		or (arch == "Gromp" and 1.05 * s)
-		or (arch == "Wolf" and 1.45 * s)
 		or (1.8 * s)
 
 	local rootCF = CFrame.new(spawnCFrame.Position + Vector3.new(0, rootYOffset, 0))
@@ -719,390 +586,40 @@ local function buildMobModel(mobType, def, spawnCFrame)
 		attachMotor(torso, tail, "TailJoint", rootCF.Position + Vector3.new(0, 0.22 * s, 1.28 * s))
 
 	elseif arch == "Krug" then
-		-- Chunky Boulder-Carapace Krug Golem + Biome-Specific Shell Features!
-		local isFrost = (variant == "Frost")
-		torso = Instance.new("Part")
-		torso.Name = "Torso"
-		torso.Size = Vector3.new(3.15 * s, 2.35 * s, 2.95 * s)
-		torso.CFrame = rootCF * CFrame.Angles(math.rad(8), 0, 0)
-		torso.Color = def.bodyColor
-		torso.Material = Enum.Material.Slate
-		torso.CanCollide = true
-		torso.Anchored = false
-		torso.Parent = model
-		attachMotor(hrp, torso, "RootJoint", rootCF.Position)
-
-		local shellCap = Instance.new("Part")
-		shellCap.Name = "CarapaceMoss"
-		shellCap.Size = Vector3.new(2.75 * s, 0.85 * s, 2.45 * s)
-		shellCap.CFrame = rootCF * CFrame.new(0, 1.25 * s, 0.2 * s) * CFrame.Angles(math.rad(-10), math.rad(12), 0)
-		shellCap.Color = isFrost and Color3.fromRGB(165, 228, 255) or def.accentColor
-		shellCap.Material = isFrost and Enum.Material.Ice or Enum.Material.SmoothPlastic
-		if isFrost then shellCap.Transparency = 0.14 end
-		shellCap.CanCollide = false
-		shellCap.Anchored = false
-		shellCap.Parent = model
-		weldPart(shellCap, torso)
-
-		-- Biome Back Crown Feature:
-		if isFrost then
-			for k, off in ipairs({ Vector3.new(-0.55, 1.85, 0.35), Vector3.new(0.55, 1.75, 0.55) }) do
-				local spine = Instance.new("WedgePart")
-				spine.Name = "GlacierSpine_" .. k
-				spine.Size = Vector3.new(0.75 * s, 1.65 * s, 0.95 * s)
-				spine.CFrame = rootCF * CFrame.new(off * s) * CFrame.Angles(math.rad(-18), math.rad(k * 35), math.rad((k == 1) and 14 or -14))
-				spine.Color = Color3.fromRGB(132, 220, 255)
-				spine.Material = Enum.Material.Ice
-				spine.CanCollide = false
-				spine.Anchored = false
-				spine.Parent = model
-				weldPart(spine, torso)
-			end
-		elseif variant == "Sunstone" then
-			for k, off in ipairs({ Vector3.new(0, 1.88, 0.25), Vector3.new(-0.68, 1.65, 0.55), Vector3.new(0.68, 1.62, 0.45) }) do
-				local gem = Instance.new("WedgePart")
-				gem.Name = "AmberGeode_" .. k
-				gem.Size = Vector3.new(0.62 * s, (k == 1 and 1.65 or 1.25) * s, 0.72 * s)
-				gem.CFrame = rootCF * CFrame.new(off * s) * CFrame.Angles(math.rad(-12), math.rad(k * 55), math.rad((k - 2) * 18))
-				gem.Color = def.accentColor
-				gem.Material = Enum.Material.Neon
-				gem.CanCollide = false
-				gem.Anchored = false
-				gem.Parent = model
-				weldPart(gem, torso)
-			end
+		-- a boulder with moss, ice or amber on its back. The smallest one is only a face with feet
+		local look = KRUG_LOOK[variant] or KRUG_LOOK.Mossback
+		local function piece(name, mesh, at, k, color)
+			local p = protos[mesh]:Clone()
+			local offset = p:GetAttribute("Offset") * k
+			for a in pairs(p:GetAttributes()) do p:SetAttribute(a, nil) end
+			p.Name, p.Size, p.CFrame = name, p.Size * k, rootCF * at * CFrame.new(offset)
+			if color then p.Color = color end
+			p.Anchored, p.CanCollide, p.CanQuery = false, name == "Torso", true
+			p.Parent = model
+			return p
+		end
+		local function joint(p, on, name, x, y, z) attachMotor(on, p, name, (rootCF * CFrame.new(x * s, y * s, z * s)).Position) end
+		if s < 0.6 then
+			torso = piece("Torso", "krugPebble", CFrame.new(0, -0.35 * s, 0), 1.2 * s, look.stone)
+			joint(torso, hrp, "RootJoint", 0, 0, 0)
+			head = piece("Head", "mobEyes", CFrame.new(0, 0.05 * s, -1.75 * s), 1.15 * s)
+			joint(head, torso, "Neck", 0, 0.05, -1.75)
+			weldPart(piece("Growth", look.mesh, CFrame.new(0, 0.1 * s, 0), 0.62 * s, look.growth), torso)
 		else
-			for k, side in ipairs({ -1, 1 }) do
-				local leaf = Instance.new("WedgePart")
-				leaf.Name = "BogFernLeaf_" .. k
-				leaf.Size = Vector3.new(0.65 * s, 1.35 * s, 1.15 * s)
-				leaf.CFrame = rootCF * CFrame.new(side * 0.48 * s, 1.82 * s, 0.28 * s) * CFrame.Angles(math.rad(-18), math.rad(side * 40), math.rad(-side * 22))
-				leaf.Color = Color3.fromRGB(88, 212, 92)
-				leaf.Material = Enum.Material.SmoothPlastic
-				leaf.CanCollide = false
-				leaf.Anchored = false
-				leaf.Parent = model
-				weldPart(leaf, torso)
-			end
+			torso = piece("Torso", "krugBody", CFrame.new(0, 0.1 * s, 0), 1.05 * s, look.stone)
+			joint(torso, hrp, "RootJoint", 0, 0, 0)
+			weldPart(piece("Growth", look.mesh, CFrame.new(0, 0.1 * s, 0), 1.05 * s, look.growth), torso)
+			head = piece("Head", "krugHead", CFrame.new(0, 0.35 * s, -1.75 * s), 1.05 * s, look.stone)
+			joint(head, torso, "Neck", 0, 0.25, -1.25)
+			weldPart(piece("Eyes", "mobEyes", CFrame.new(0, 0.55 * s, -2.6 * s), 0.95 * s), head)
+			joint(piece("Right Arm", "krugArm", CFrame.new(1.85 * s, 0.6 * s, -0.35 * s), 1.05 * s, look.stone), torso, "RightShoulder", 1.85, 0.6, -0.35)
+			joint(piece("Left Arm", "krugArm", CFrame.new(-1.85 * s, 0.5 * s, -0.3 * s), 0.86 * s, look.dark), torso, "LeftShoulder", -1.85, 0.5, -0.3)
 		end
-
-		head = Instance.new("Part")
-		head.Name = "Head"
-		head.Size = Vector3.new(1.55 * s, 1.25 * s, 1.35 * s)
-		head.CFrame = rootCF * CFrame.new(0, 0.25 * s, -1.65 * s)
-		head.Color = def.secondaryColor
-		head.Material = Enum.Material.Slate
-		head.CanCollide = false
-		head.Anchored = false
-		head.Parent = model
-		attachMotor(torso, head, "Neck", rootCF.Position + Vector3.new(0, 0.25 * s, -1.25 * s))
-
-		for _, side in ipairs({ -0.38, 0.38 }) do
-			local eye = Instance.new("Part")
-			eye.Name = "Eye"
-			eye.Size = Vector3.new(0.32 * s, 0.22 * s, 0.22 * s)
-			eye.CFrame = head.CFrame * CFrame.new(side * s, 0.14 * s, -0.64 * s)
-			eye.Color = def.accentColor
-			eye.Material = Enum.Material.Neon
-			eye.CanCollide = false
-			eye.Anchored = false
-			eye.Parent = model
-			weldPart(eye, head)
-		end
-
-		local rightArm = Instance.new("Part")
-		rightArm.Name = "Right Arm"
-		rightArm.Size = Vector3.new(1.55 * s, 2.55 * s, 1.65 * s)
-		rightArm.CFrame = rootCF * CFrame.new(2.15 * s, -0.25 * s, -0.35 * s) * CFrame.Angles(math.rad(16), 0, math.rad(-12))
-		rightArm.Color = def.bodyColor
-		rightArm.Material = Enum.Material.Slate
-		rightArm.CanCollide = false
-		rightArm.Anchored = false
-		rightArm.Parent = model
-		attachMotor(torso, rightArm, "RightShoulder", rootCF.Position + Vector3.new(1.65 * s, 0.8 * s, -0.15 * s))
-
-		local leftArm = Instance.new("Part")
-		leftArm.Name = "Left Arm"
-		leftArm.Size = Vector3.new(1.05 * s, 1.95 * s, 1.15 * s)
-		leftArm.CFrame = rootCF * CFrame.new(-1.95 * s, -0.35 * s, -0.25 * s) * CFrame.Angles(math.rad(12), 0, math.rad(10))
-		leftArm.Color = def.secondaryColor
-		leftArm.Material = Enum.Material.Slate
-		leftArm.CanCollide = false
-		leftArm.Anchored = false
-		leftArm.Parent = model
-		attachMotor(torso, leftArm, "LeftShoulder", rootCF.Position + Vector3.new(-1.6 * s, 0.55 * s, -0.1 * s))
-
-		for _, side in ipairs({ -0.85, 0.85 }) do
-			local leg = Instance.new("Part")
-			leg.Name = side < 0 and "Left Leg" or "Right Leg"
-			leg.Size = Vector3.new(1.05 * s, 1.35 * s, 1.15 * s)
-			leg.CFrame = rootCF * CFrame.new(side * s, -1.55 * s, 0.2 * s)
-			leg.Color = def.secondaryColor
-			leg.Material = Enum.Material.Slate
-			leg.CanCollide = false
-			leg.Anchored = false
-			leg.Parent = model
-			attachMotor(torso, leg, side < 0 and "LeftHip" or "RightHip", rootCF.Position + Vector3.new(side * s, -0.95 * s, 0.2 * s))
-		end
-
-	elseif arch == "Gromp" then
-		-- Chonky Amphibious Toad + Biome Hat/Back Crown (LilyPad Hat, Glowing Nightcap Shroom, or Frost Spines!)
-		torso = Instance.new("Part")
-		torso.Name = "Torso"
-		torso.Shape = Enum.PartType.Ball
-		torso.Size = Vector3.new(3.35 * s, 2.55 * s, 3.65 * s)
-		torso.CFrame = rootCF
-		torso.Color = def.bodyColor
-		torso.Material = Enum.Material.SmoothPlastic
-		torso.CanCollide = true
-		torso.Anchored = false
-		torso.Parent = model
-		attachMotor(hrp, torso, "RootJoint", rootCF.Position)
-
-		head = Instance.new("Part")
-		head.Name = "Head"
-		head.Size = Vector3.new(2.85 * s, 1.55 * s, 2.15 * s)
-		head.CFrame = rootCF * CFrame.new(0, 0.45 * s, -1.25 * s)
-		head.Color = def.bodyColor
-		head.Material = Enum.Material.SmoothPlastic
-		head.CanCollide = false
-		head.Anchored = false
-		head.Parent = model
-		attachMotor(torso, head, "Neck", rootCF.Position + Vector3.new(0, 0.35 * s, -0.65 * s))
-
-		local sac = Instance.new("Part")
-		sac.Name = "ThroatSac"
-		sac.Shape = Enum.PartType.Ball
-		sac.Size = Vector3.new(2.15 * s, 1.45 * s, 1.85 * s)
-		sac.CFrame = rootCF * CFrame.new(0, -0.35 * s, -1.55 * s)
-		sac.Color = def.accentColor
-		sac.Material = Enum.Material.Neon
-		sac.Transparency = 0.15
-		sac.CanCollide = false
-		sac.Anchored = false
-		sac.Parent = model
-		attachMotor(torso, sac, "ThroatJoint", rootCF.Position + Vector3.new(0, -0.35 * s, -1.1 * s))
-
 		for _, side in ipairs({ -1, 1 }) do
-			local eyeDome = Instance.new("Part")
-			eyeDome.Name = "FrogEye"
-			eyeDome.Shape = Enum.PartType.Ball
-			eyeDome.Size = Vector3.new(0.82 * s, 0.82 * s, 0.82 * s)
-			eyeDome.CFrame = head.CFrame * CFrame.new(side * 0.92 * s, 0.78 * s, -0.35 * s)
-			eyeDome.Color = def.accentColor
-			eyeDome.Material = Enum.Material.Neon
-			eyeDome.CanCollide = false
-			eyeDome.Anchored = false
-			eyeDome.Parent = model
-			weldPart(eyeDome, head)
-
-			local pupil = Instance.new("Part")
-			pupil.Name = "Pupil"
-			pupil.Size = Vector3.new(0.32 * s, 0.18 * s, 0.25 * s)
-			pupil.CFrame = eyeDome.CFrame * CFrame.new(0, 0, -0.34 * s)
-			pupil.Color = Color3.fromRGB(18, 16, 24)
-			pupil.Material = Enum.Material.SmoothPlastic
-			pupil.CanCollide = false
-			pupil.Anchored = false
-			pupil.Parent = model
-			weldPart(pupil, head)
-
-			local hindLeg = Instance.new("Part")
-			hindLeg.Name = side < 0 and "Left Leg" or "Right Leg"
-			hindLeg.Size = Vector3.new(1.15 * s, 1.45 * s, 1.95 * s)
-			hindLeg.CFrame = rootCF * CFrame.new(side * 1.65 * s, -0.95 * s, 0.45 * s) * CFrame.Angles(math.rad(-14), 0, 0)
-			hindLeg.Color = def.secondaryColor
-			hindLeg.Material = Enum.Material.SmoothPlastic
-			hindLeg.CanCollide = false
-			hindLeg.Anchored = false
-			hindLeg.Parent = model
-			attachMotor(torso, hindLeg, side < 0 and "LeftHip" or "RightHip", rootCF.Position + Vector3.new(side * 1.35 * s, -0.55 * s, 0.25 * s))
+			local small = s < 0.6
+			local x, y, z = side * (small and 0.7 or 0.8), small and -1.85 or -1.65, small and 0 or 0.25
+			joint(piece(side < 0 and "Left Leg" or "Right Leg", "krugLeg", CFrame.new(x * s, y * s, z * s), (small and 0.8 or 1) * s, look.dark), torso, side < 0 and "LeftHip" or "RightHip", x, y + 0.6, z)
 		end
-
-		if variant == "Frost" then
-			for k, off in ipairs({ Vector3.new(0, 1.52, 0.25), Vector3.new(-0.55, 1.28, 0.85), Vector3.new(0.55, 1.28, 0.85) }) do
-				local iceSp = Instance.new("WedgePart")
-				iceSp.Name = "FrostDorsalSpike_" .. k
-				iceSp.Size = Vector3.new(0.65 * s, (k == 1 and 1.55 or 1.15) * s, 0.95 * s)
-				iceSp.CFrame = rootCF * CFrame.new(off * s) * CFrame.Angles(math.rad(-16), 0, math.rad((k - 1) * 12))
-				iceSp.Color = Color3.fromRGB(142, 224, 255)
-				iceSp.Material = Enum.Material.Ice
-				iceSp.CanCollide = false
-				iceSp.Anchored = false
-				iceSp.Parent = model
-				weldPart(iceSp, torso)
-			end
-		elseif variant == "Twilight" then
-			local stalk = Instance.new("Part")
-			stalk.Name = "BackShroomStalk"
-			stalk.Size = Vector3.new(0.55 * s, 1.15 * s, 0.55 * s)
-			stalk.CFrame = rootCF * CFrame.new(0, 1.55 * s, 0.35 * s)
-			stalk.Color = Color3.fromRGB(218, 206, 240)
-			stalk.Material = Enum.Material.SmoothPlastic
-			stalk.CanCollide = false
-			stalk.Anchored = false
-			stalk.Parent = model
-			weldPart(stalk, torso)
-
-			local cap = Instance.new("Part")
-			cap.Name = "BackShroomCap"
-			cap.Shape = Enum.PartType.Cylinder
-			cap.Size = Vector3.new(0.45 * s, 2.25 * s, 2.25 * s)
-			cap.CFrame = rootCF * CFrame.new(0, 2.08 * s, 0.35 * s) * CFrame.Angles(0, 0, math.rad(90))
-			cap.Color = def.accentColor
-			cap.Material = Enum.Material.Neon
-			cap.CanCollide = false
-			cap.Anchored = false
-			cap.Parent = model
-			weldPart(cap, torso)
-		else
-			local padHat = Instance.new("Part")
-			padHat.Name = "LilyPadHat"
-			padHat.Shape = Enum.PartType.Cylinder
-			padHat.Size = Vector3.new(0.24 * s, 2.45 * s, 2.45 * s)
-			padHat.CFrame = head.CFrame * CFrame.new(0, 0.92 * s, 0.1 * s) * CFrame.Angles(0, 0, math.rad(90))
-			padHat.Color = Color3.fromRGB(78, 192, 84)
-			padHat.Material = Enum.Material.SmoothPlastic
-			padHat.CanCollide = false
-			padHat.Anchored = false
-			padHat.Parent = model
-			weldPart(padHat, head)
-
-			local lotus = Instance.new("Part")
-			lotus.Name = "LilyLotusBud"
-			lotus.Shape = Enum.PartType.Ball
-			lotus.Size = Vector3.new(0.75 * s, 0.65 * s, 0.75 * s)
-			lotus.CFrame = padHat.CFrame * CFrame.new(0.32 * s, 0.25 * s, -0.1 * s)
-			lotus.Color = Color3.fromRGB(255, 174, 212)
-			lotus.Material = Enum.Material.SmoothPlastic
-			lotus.CanCollide = false
-			lotus.Anchored = false
-			lotus.Parent = model
-			weldPart(lotus, head)
-
-			for i, off in ipairs({ Vector3.new(-0.75, 1.05, 0.85), Vector3.new(0.78, 1.02, 0.75) }) do
-				local wart = Instance.new("Part")
-				wart.Name = "SporeWart_" .. i
-				wart.Shape = Enum.PartType.Ball
-				wart.Size = Vector3.new(0.8 * s, 0.55 * s, 0.8 * s)
-				wart.CFrame = rootCF * CFrame.new(off * s)
-				wart.Color = def.accentColor
-				wart.Material = Enum.Material.Neon
-				wart.CanCollide = false
-				wart.Anchored = false
-				wart.Parent = model
-				weldPart(wart, torso)
-			end
-		end
-
-	elseif arch == "Wolf" then
-		-- Sleek 4-legged Umbral Dire-Wolf silhouette
-		torso = Instance.new("Part")
-		torso.Name = "Torso"
-		torso.Size = Vector3.new(1.85 * s, 1.45 * s, 3.35 * s)
-		torso.CFrame = rootCF
-		torso.Color = def.bodyColor
-		torso.Material = Enum.Material.SmoothPlastic
-		torso.CanCollide = true
-		torso.Anchored = false
-		torso.Parent = model
-		attachMotor(hrp, torso, "RootJoint", rootCF.Position)
-
-		local ruff = Instance.new("Part")
-		ruff.Name = "ShoulderRuff"
-		ruff.Size = Vector3.new(2.15 * s, 1.65 * s, 1.45 * s)
-		ruff.CFrame = rootCF * CFrame.new(0, 0.25 * s, -0.85 * s)
-		ruff.Color = def.secondaryColor
-		ruff.Material = Enum.Material.Slate
-		ruff.CanCollide = false
-		ruff.Anchored = false
-		ruff.Parent = model
-		weldPart(ruff, torso)
-
-		head = Instance.new("Part")
-		head.Name = "Head"
-		head.Size = Vector3.new(1.45 * s, 1.25 * s, 1.55 * s)
-		head.CFrame = rootCF * CFrame.new(0, 0.85 * s, -1.95 * s)
-		head.Color = def.secondaryColor
-		head.Material = Enum.Material.SmoothPlastic
-		head.CanCollide = false
-		head.Anchored = false
-		head.Parent = model
-		attachMotor(torso, head, "Neck", rootCF.Position + Vector3.new(0, 0.52 * s, -1.38 * s))
-
-		local snout = Instance.new("Part")
-		snout.Name = "WolfSnout"
-		snout.Size = Vector3.new(0.82 * s, 0.65 * s, 1.05 * s)
-		snout.CFrame = head.CFrame * CFrame.new(0, -0.18 * s, -1.05 * s)
-		snout.Color = def.bodyColor
-		snout.Material = Enum.Material.SmoothPlastic
-		snout.CanCollide = false
-		snout.Anchored = false
-		snout.Parent = model
-		weldPart(snout, head)
-
-		for _, side in ipairs({ -1, 1 }) do
-			local ear = Instance.new("WedgePart")
-			ear.Name = "WolfEar"
-			ear.Size = Vector3.new(0.42 * s, 0.85 * s, 0.52 * s)
-			ear.CFrame = head.CFrame * CFrame.new(side * 0.48 * s, 0.92 * s, 0.22 * s) * CFrame.Angles(0, 0, math.rad(-side * 12))
-			ear.Color = def.secondaryColor
-			ear.Material = Enum.Material.SmoothPlastic
-			ear.CanCollide = false
-			ear.Anchored = false
-			ear.Parent = model
-			weldPart(ear, head)
-
-			local eye = Instance.new("Part")
-			eye.Name = "Eye"
-			eye.Size = Vector3.new(0.24 * s, 0.22 * s, 0.28 * s)
-			eye.CFrame = head.CFrame * CFrame.new(side * 0.45 * s, 0.16 * s, -0.76 * s)
-			eye.Color = def.accentColor
-			eye.Material = Enum.Material.Neon
-			eye.CanCollide = false
-			eye.Anchored = false
-			eye.Parent = model
-			weldPart(eye, head)
-
-			for _, fz in ipairs({ -1.15, 1.15 }) do
-				local leg = Instance.new("Part")
-				local legName = (fz < 0 and "Front" or "Hind") .. (side < 0 and "LeftLeg" or "RightLeg")
-				local hipName = (fz < 0 and "Front" or "Hind") .. (side < 0 and "LeftHip" or "RightHip")
-				leg.Name = legName
-				leg.Size = Vector3.new(0.55 * s, 1.65 * s, 0.62 * s)
-				leg.CFrame = rootCF * CFrame.new(side * 0.72 * s, -1.15 * s, fz * s)
-				leg.Color = def.secondaryColor
-				leg.Material = Enum.Material.SmoothPlastic
-				leg.CanCollide = false
-				leg.Anchored = false
-				leg.Parent = model
-				attachMotor(torso, leg, hipName, rootCF.Position + Vector3.new(side * 0.72 * s, -0.45 * s, fz * s))
-			end
-		end
-
-		for k, zOff in ipairs({ -0.65, 0.15, 0.95 }) do
-			local spine = Instance.new("WedgePart")
-			spine.Name = "ShadowManeSpike_" .. k
-			spine.Size = Vector3.new(0.38 * s, (1.15 - k * 0.14) * s, 0.78 * s)
-			spine.CFrame = rootCF * CFrame.new(0, 1.05 * s, zOff * s) * CFrame.Angles(math.rad(16), math.rad(180), 0)
-			spine.Color = (k % 2 == 1) and def.accentColor or def.secondaryColor
-			spine.Material = (k % 2 == 1) and Enum.Material.Neon or Enum.Material.Slate
-			spine.CanCollide = false
-			spine.Anchored = false
-			spine.Parent = model
-			weldPart(spine, torso)
-		end
-
-		local tail = Instance.new("WedgePart")
-		tail.Name = "WolfTail"
-		tail.Size = Vector3.new(0.68 * s, 0.72 * s, 1.95 * s)
-		tail.CFrame = rootCF * CFrame.new(0, 0.45 * s, 2.25 * s) * CFrame.Angles(math.rad(22), math.rad(180), 0)
-		tail.Color = def.accentColor
-		tail.Material = Enum.Material.SmoothPlastic
-		tail.CanCollide = false
-		tail.Anchored = false
-		tail.Parent = model
-		attachMotor(torso, tail, "TailJoint", rootCF.Position + Vector3.new(0, 0.25 * s, 1.5 * s))
 
 	else
 		-- Classic Humanoid Golem / Construct / Boss Silhouette
@@ -1436,141 +953,6 @@ local function playKrugSplitBurst(pos, accentColor)
 	Debris:AddItem(ring, 0.36)
 end
 
-local function castGrompHop(hrp, targetRoot, def, model)
-	if not hrp or not hrp.Parent or not targetRoot or not targetRoot.Parent then return end
-	MobAnimEvent:FireAllClients(model, "GrompHop", 0.45, targetRoot.Position)
-	local sac = model:FindFirstChild("ThroatSac")
-	if sac and sac:IsA("BasePart") then
-		local origSize = sac.Size
-		TweenService:Create(sac, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Size = origSize * 1.45,
-		}):Play()
-		task.delay(0.25, function()
-			if sac and sac.Parent then
-				TweenService:Create(sac, TweenInfo.new(0.22), { Size = origSize }):Play()
-			end
-		end)
-	end
-
-	local delta = targetRoot.Position - hrp.Position
-	local flat = Vector3.new(delta.X, 0, delta.Z)
-	local dir = (flat.Magnitude > 0.5) and flat.Unit or Vector3.new(0, 0, -1)
-	local speed = math.clamp(flat.Magnitude * 2.1, 20, 42)
-	hrp.AssemblyLinearVelocity = Vector3.new(dir.X * speed, 28, dir.Z * speed)
-
-	task.delay(0.45, function()
-		if not hrp or not hrp.Parent then return end
-		local landPos = Vector3.new(hrp.Position.X, getGroundY(hrp.Position) + 0.18, hrp.Position.Z)
-		local splash = Instance.new("Part")
-		splash.Name = "GrompSporeSplash"
-		splash.Shape = Enum.PartType.Cylinder
-		splash.Size = Vector3.new(0.22, 2.0, 2.0)
-		splash.CFrame = CFrame.new(landPos) * CFrame.Angles(0, 0, math.rad(90))
-		splash.Anchored = true
-		splash.CanCollide = false
-		splash.CanTouch = false
-		splash.CanQuery = false
-		splash.CastShadow = false
-		splash.Material = Enum.Material.Neon
-		splash.Color = def.accentColor
-		splash.Transparency = 0.3
-		splash.Parent = workspace
-
-		TweenService:Create(splash, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.22, 9.5, 9.5),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(splash, 0.36)
-	end)
-end
-
--- Umbral Dire-Wolf Shadow Pounce Lunge!
-local function castWolfPounce(hrp, targetRoot, def, model)
-	if not hrp or not hrp.Parent or not targetRoot or not targetRoot.Parent then return end
-	if model then
-		MobAnimEvent:FireAllClients(model, "WolfPounce", 0.40, targetRoot.Position)
-	end
-	local delta = targetRoot.Position - hrp.Position
-	local flat = Vector3.new(delta.X, 0, delta.Z)
-	local dir = (flat.Magnitude > 0.5) and flat.Unit or Vector3.new(0, 0, -1)
-	local speed = math.clamp(flat.Magnitude * 2.4, 24, 46)
-	hrp.AssemblyLinearVelocity = Vector3.new(dir.X * speed, 20, dir.Z * speed)
-
-	local flash = Instance.new("Part")
-	flash.Name = "WolfShadowFlash"
-	flash.Shape = Enum.PartType.Ball
-	flash.Size = Vector3.new(2.2, 2.2, 2.2)
-	flash.CFrame = hrp.CFrame
-	flash.Anchored = true
-	flash.CanCollide = false
-	flash.CanTouch = false
-	flash.CanQuery = false
-	flash.CastShadow = false
-	flash.Material = Enum.Material.Neon
-	flash.Color = def.accentColor
-	flash.Transparency = 0.35
-	flash.Parent = workspace
-
-	TweenService:Create(flash, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(6.8, 6.8, 6.8),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(flash, 0.32)
-end
-
-local function grantGrompHeal(killerPlr, healAmount)
-	local char = killerPlr and killerPlr.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not hum or hum.Health <= 0 or not root then return end
-
-	hum.Health = math.min(hum.MaxHealth, hum.Health + healAmount)
-
-	local ring = Instance.new("Part")
-	ring.Name = "GrompVitalityBurst"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.25, 2.5, 2.5)
-	ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanTouch = false
-	ring.CanQuery = false
-	ring.CastShadow = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(95, 255, 130)
-	ring.Transparency = 0.2
-	ring.Parent = workspace
-
-	TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.25, 10.0, 10.0),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(ring, 0.5)
-
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "GrompHealPopup"
-	bb.Size = UDim2.new(0, 110, 0, 28)
-	bb.StudsOffset = Vector3.new(0, 3.4, 0)
-	bb.AlwaysOnTop = true
-	bb.Parent = root
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, 0, 1, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.TextSize = 18
-	lbl.TextColor3 = Color3.fromRGB(110, 255, 135)
-	lbl.TextStrokeTransparency = 0.2
-	lbl.Text = "+" .. tostring(healAmount) .. " HP"
-	lbl.Parent = bb
-
-	TweenService:Create(bb, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		StudsOffset = Vector3.new(0, 5.6, 0),
-	}):Play()
-	TweenService:Create(lbl, TweenInfo.new(0.85), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	Debris:AddItem(bb, 0.9)
-end
-
 local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, onUnitFinalized, popVelocity)
 	local groundSpawnPos = Vector3.new(spawnPos.X, getGroundY(spawnPos), spawnPos.Z)
 	local model, hum, hrp = buildMobModel(mobType, def, CFrame.new(groundSpawnPos))
@@ -1579,8 +961,6 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 	end
 
 	local lastAttack = 0
-	local lastSpecial = tick() - 3.5
-	local grompBites = 0
 	local attackIndex = 0
 	local attackingUntil = 0
 	local lastHP = def.maxHealth
@@ -1591,17 +971,8 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 		attackIndex += 1
 		if def.archetype == "Raptor" then
 			return (attackIndex % 2 == 1) and "BeakSnap" or "TalonLunge", 0.24
-		elseif def.archetype == "Wolf" then
-			return (attackIndex % 2 == 1) and "FangBite" or "ClawRend", 0.28
-		elseif def.archetype == "Krug" then
-			return (attackIndex % 2 == 1) and "BoulderSmash" or "ShoulderBash", 0.38
-		elseif def.archetype == "Gromp" then
-			return "TongueLash", 0.34
 		else
-			if attackIndex % 3 == 0 then
-				return "HeavySlam", 0.42
-			end
-			return (attackIndex % 2 == 1) and "SwipeR" or "SwipeL", 0.32
+			return (attackIndex % 2 == 1) and "BoulderSmash" or "ShoulderBash", 0.38
 		end
 	end
 
@@ -1660,9 +1031,6 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 			if _G.AddCombatGrowth and def.bonusGrowth then
 				_G.AddCombatGrowth(killerPlr, def.bonusGrowth * 0.5, false, false, growthMult)
 			end
-			if def.healOnKill then
-				grantGrompHeal(killerPlr, def.healOnKill)
-			end
 		end
 
 		if def.isBoss then
@@ -1671,7 +1039,9 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 			local function drop()
 				if _G.DropPollen then
 					_G.DropPollen(dropPos, 60)
+					if _G.DropNectar then _G.DropNectar(dropPos, def.isIceBoss and 30 or 40) end
 					if _G.Bloom then _G.Bloom.event:FireAllClients("BossDown", def.isIceBoss and "The Colossus" or "Malakor") end
+					if _G.BossEgg then _G.BossEgg(def.isIceBoss and "Ice" or "Void", dropPos) end -- EggDrops
 				else
 					spawnBossSeedChest(dropPos, def)
 				end
@@ -1712,7 +1082,6 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 			local distFromHome = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(campHomePos.X, 0, campHomePos.Z)).Magnitude
 
 			if not model:GetAttribute("VineCaged") and distFromHome > (def.leashRange or 48) then
-				grompBites = 0
 				hum:MoveTo(campHomePos)
 				hum.Health = math.min(hum.MaxHealth, hum.Health + hum.MaxHealth * 0.08)
 				task.wait(0.75)
@@ -1739,24 +1108,11 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 
 					hum:MoveTo(targetRoot.Position)
 
-					if def.archetype == "Gromp" and targetDist >= 9.5 and targetDist <= 26 and (tick() - lastSpecial) >= (def.hopCooldown or 6.0) then
-						lastSpecial = tick()
-						castGrompHop(hrp, targetRoot, def, model)
-					elseif def.archetype == "Wolf" and targetDist >= 9.0 and targetDist <= 28 and (tick() - lastSpecial) >= (def.pounceCooldown or 5.5) then
-						lastSpecial = tick()
-						castWolfPounce(hrp, targetRoot, def, model)
-					end
-
 					local atkCD = def.attackCooldown or 1.35
-					if def.enragedCooldown and grompBites < 3 then
-						atkCD = def.enragedCooldown
-					end
-
 					if targetDist <= (def.attackRange or 6.2) and (tick() - lastAttack) >= atkCD and tick() >= attackingUntil then
 						local moveName, windup = chooseMobMove()
 						lastAttack = tick()
 						attackingUntil = tick() + windup + 0.18
-						grompBites += 1
 
 						-- Slow slightly during windup so player can read & dodge/parry the telegraph
 						if not isMobCCd() then
@@ -1790,7 +1146,6 @@ local function runCreatureUnit(mobType, def, spawnPos, campHomePos, campState, o
 
 					task.wait(0.22)
 				else
-					grompBites = 0
 					local angle = math.random() * math.pi * 2
 					local r = (def.scale and def.scale < 0.7) and math.random(2, 6) or math.random(3, 9)
 					local wanderPos = spawnPos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
@@ -1883,35 +1238,9 @@ local function startSpawnerForMarker(marker)
 
 		spawnKrugCamp()
 
-	elseif campType == "Gromp" then
-		local grompDef = resolveDefWithVariant(MOB_DEFS.BogGromp, variant or "Emerald")
-		local respawnDelay = marker:GetAttribute("RespawnTime") or grompDef.respawnTime or 8.5
-
-		local function spawnGromp()
-			local campState = { living = 1 }
-			runCreatureUnit("BogGromp", grompDef, homePos, homePos, campState, function()
-				task.delay(respawnDelay, spawnGromp)
-			end)
-		end
-
-		spawnGromp()
-
-	elseif campType == "ShadowWolf" then
-		local wolfDef = resolveDefWithVariant(MOB_DEFS.ShadowWolf, variant or "Twilight")
-		local respawnDelay = marker:GetAttribute("RespawnTime") or wolfDef.respawnTime or 8.5
-
-		local function spawnWolf()
-			local campState = { living = 1 }
-			runCreatureUnit("ShadowWolf", wolfDef, homePos, homePos, campState, function()
-				task.delay(respawnDelay, spawnWolf)
-			end)
-		end
-
-		spawnWolf()
-
 	else
-		local mobType = marker:GetAttribute("MobType") or "ShadowBramble"
-		local def = resolveDefWithVariant(MOB_DEFS[mobType] or MOB_DEFS.ShadowBramble, variant)
+		local mobType = marker:GetAttribute("MobType") -- a boss
+		local def = resolveDefWithVariant(MOB_DEFS[mobType], variant)
 		local respawnDelay = marker:GetAttribute("RespawnTime") or def.respawnTime or 13
 
 		local function spawnSingle()
@@ -1928,4 +1257,4 @@ for _, marker in ipairs(spawnsFolder:GetChildren()) do
 	task.spawn(startSpawnerForMarker, marker)
 end
 
-print("[MobSpawnerHandler] Spawned all Biome-Themed Mobs, Raptors Swarms, Splitting Krugs, Gromps & Bosses!")
+print("[MobSpawnerHandler] Spawned all Biome-Themed Mobs, Raptors Swarms, Splitting Krugs & Bosses!")

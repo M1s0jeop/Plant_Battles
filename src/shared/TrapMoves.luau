@@ -64,7 +64,7 @@ local FLUNG = { dur = 0.8, fly = true, keys = { -- spat out: tumbling, dripping
 	{ 0.4, { Root = { 90, 0, 20 }, RightHip = { 10, 0, 14 }, LeftHip = { 60, 0, -16 } } },
 	{ 0.8, REST },
 } }
-local FLINCH = { dur = 0.28, keys = {
+local FLINCH = { dur = 0.28, soft = true, keys = {
 	{ 0, {} },
 	{ 0.05, { Waist = { 20, 30, 0 }, Neck = { 18, 0, 0 }, RightShoulder = { 20, 0, 56 }, LeftShoulder = { 20, 0, -44 } }, true },
 	{ 0.28, REST },
@@ -120,7 +120,7 @@ local function splat(pos, color, size, life)
 		local out = 0.2 + 0.8 * FX.out(min(1, t / 0.2))
 		local dry = 1 - FX.smooth((t - life + 0.5) / 0.5)
 		V.put(q, cf, V3(size * out * (0.55 + 0.45 * dry), size * 0.5 * dry + 0.01, size * out * (0.55 + 0.45 * dry)))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function splash(pos, color, size, dur)
 	local q = V.piece("pmSplash", color)
@@ -129,7 +129,7 @@ local function splash(pos, color, size, dur)
 		local up = k < 0.32 and FX.out(k / 0.32) or 1 - FX.inn((k - 0.32) / 0.68)
 		local wide = size * (0.35 + 0.75 * FX.out(k))
 		V.put(q, cf, V3(wide, size * 1.25 * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function drops(pos, color, n, size, power, push) V.fling("ccDrop", color, pos, n, { size = size, power = power, life = 0.6, up = 0.45, fall = 84, push = push }) end
 local function drip(pos, color, size) -- one drop that simply falls
@@ -141,7 +141,7 @@ local function drip(pos, color, size) -- one drop that simply falls
 		y -= v * dt
 		if g and y < g.Y then y = g.Y - 50 end
 		V.put(q, C(pos.X, y, pos.Z), V3(size, size * (1 + v * 0.02), size) * min(1, k * 8))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function puff(pos, color, n, size, o) -- a soft little cloud
 	o = o or {}
@@ -325,8 +325,8 @@ end
 function Trap:kill()
 	if self.dead then return end
 	self.dead = true
-	for _, q in ipairs(self.q) do q.p:Destroy() end
-	self.tongue.p:Destroy()
+	for _, q in ipairs(self.q) do V.drop(q) end
+	V.drop(self.tongue)
 	self.neck:kill()
 	for _, l in ipairs(self.legs) do l.v:kill() end
 end
@@ -373,9 +373,9 @@ local function footOf(S)
 	return r.Position - UP * (r.Size.Y / 2 + (h and h.RigType == Enum.HumanoidRigType.R15 and h.HipHeight or 2))
 end
 local function clearDig(S)
-	for _, q in ipairs(S.soil or {}) do q.p:Destroy() end
+	for _, q in ipairs(S.soil or {}) do V.drop(q) end
 	S.soil = nil
-	for _, q in ipairs(S.stakes or {}) do q.p:Destroy() end
+	for _, q in ipairs(S.stakes or {}) do V.drop(q) end
 	S.stakes = nil
 	if S.ring then S.ring.kill() S.ring = nil end
 	hush(S.rumble, 0.2)
@@ -1082,7 +1082,7 @@ function M.sentry(model) -- a new one has appeared (tag FlytrapSentry)
 		local tall = 4 + (at - from).Magnitude * 0.12
 		FX.run(min(flight, 0.6), function(k, t)
 			V.put(q, C(from:Lerp(at, k) + UP * sin(k * pi) * tall) * A(t * 17, t * 9, 0), 0.95)
-		end, function() q.p:Destroy() sprout() end)
+		end, function() V.drop(q) sprout() end)
 		sound("whoosh", from, 0.3, 1)
 	else
 		sprout()
@@ -1110,7 +1110,7 @@ function M.nip(model, target, eater) -- a sentry bites; what it eats does the ca
 				V.put(q, C(p) * A(s * 9, s * 7, 0), 0.42)
 				return p
 			end, dur, N.look.glow, 0.5, 0.22)
-			task.delay(dur, function() q.p:Destroy() end)
+			task.delay(dur, function() V.drop(q) end)
 		end
 		FX.after(0.6, function()
 			if not er.Parent then return end
@@ -1160,8 +1160,8 @@ local function stepPool(P, dt)
 				for _ = 1, 7 do local a = rand() * 6.3 splat(c + V3(cos(a), 0, sin(a)) * (5 + rand() * 9) + UP * 2, look.acid, 1.4 + rand() * 1.6, 3.5) end
 				if P.steam then P.steam.Enabled = false end
 				hush(P.hum, 0.2) hush(P.hum2, 0.2)
-				for _, b in ipairs(P.bubbles) do b.q.p:Destroy() end
-				for _, b in ipairs(P.junk) do b.q.p:Destroy() end
+				for _, b in ipairs(P.bubbles) do V.drop(b.q) end
+				for _, b in ipairs(P.junk) do V.drop(b.q) end
 				P.bubbles, P.junk = {}, {}
 			end
 			if after > 0.42 then
@@ -1232,12 +1232,12 @@ local function openPool(P)
 	sound("splat", c, 0.95, 0.7) sound("mush", c, 0.6, 0.75)
 	FX.shake(0.4, c)
 	P.job = FX.run(30, function(_, _, dt)
-		if not P.snap and not P.dying and P.t > 9 then P.dying = P.t end -- the announcement never came
+		if not P.snap and not P.dying and P.t > 13 then P.dying = P.t end -- the announcement never came
 		stepPool(P, dt)
 	end, function()
-		for _, q in ipairs({ P.pool, P.film, P.lobes[1], P.lobes[2] }) do q.p:Destroy() end
-		for _, b in ipairs(P.bubbles) do b.q.p:Destroy() end
-		for _, b in ipairs(P.junk) do b.q.p:Destroy() end
+		for _, q in ipairs({ P.pool, P.film, P.lobes[1], P.lobes[2] }) do V.drop(q) end
+		for _, b in ipairs(P.bubbles) do V.drop(b.q) end
+		for _, b in ipairs(P.junk) do V.drop(b.q) end
 		hush(P.hum, 0.2) hush(P.hum2, 0.2)
 		FX.stopEmit(hold, 2)
 		if P.id then pools[P.id] = nil end
@@ -1288,7 +1288,7 @@ function M.spew(char, center, flight, id, o)
 				drops(p, k < 0.5 and P.look.acid or P.look.acid2, 1, 0.42, 5, d / max(dt, 1e-3) * 0.25)
 			end
 		end, function()
-			q.p:Destroy() q2.p:Destroy()
+			V.drop(q) V.drop(q2)
 			if P.lost then drops(P.lost, P.look.acid2, 10, 0.5, 18) return end
 			openPool(P)
 		end)

@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Rules = require(RS:WaitForChild("RoseRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Melon = require(script.Parent:WaitForChild("MelonCombat"))
 local Abilities = RS:WaitForChild("Abilities")
 local RoseFX = Abilities:WaitForChild("RoseFX")
@@ -44,12 +45,13 @@ end
 function M.veil(char, hum)
 	M.unveil(char)
 	local T = Rules.THORN
+	local long = T.veil * Up.sp(char, "rose_thorn")
 	local W = { hum = hum, start = os.clock(), speed = hum.WalkSpeed }
 	veils[char] = W
-	char:SetAttribute("RoseVeil", workspace:GetServerTimeNow() + T.veil) -- creatures and rivals lose you (BiomeMobs, RivalBots), screens fade you (RoseMoves)
+	char:SetAttribute("RoseVeil", workspace:GetServerTimeNow() + long) -- creatures and rivals lose you (BiomeMobs, RivalBots), screens fade you (RoseMoves)
 	if W.speed > 0 then hum.WalkSpeed = W.speed * T.speed end
 	W.fast = hum.WalkSpeed
-	task.delay(T.veil, function() if veils[char] == W then M.unveil(char) end end)
+	task.delay(long, function() if veils[char] == W then M.unveil(char) end end)
 end
 local function acted(player)
 	local W = veils[player.Character]

@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- phone or not, and how big its screen is
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
@@ -19,6 +20,7 @@ local Sync, Claim, DevFinish = remotes:WaitForChild("Sync"), remotes:WaitForChil
 
 local DARK, SOFT, LEFT = rgb(60, 42, 38), rgb(134, 104, 84), Enum.TextXAlignment.Left
 local PANEL = rgb(255, 250, 232)
+local Eggs = require(RS:WaitForChild("WeaponRules")).Eggs
 local PACK_ICON = { Common = "pack_common", Rare = "pack_rare", Legendary = "pack_legendary" }
 local PACK_COLOR = { Common = P.EmeraldFace, Rare = P.SkyFace, Legendary = P.GoldFace }
 
@@ -132,7 +134,8 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Enabled = false
 gui.Parent = pg
 
-local rail = holder(gui, UDim2.fromOffset(320, 66), UDim2.new(1, -16, 0.62, 0), Vector2.new(1, 0.5))
+local Drawer = require(game:GetService("ReplicatedStorage"):WaitForChild("Drawer")) -- the buttons can be pushed off the screen
+local rail = holder(Drawer.frame("Right", gui), UDim2.fromOffset(320, 66), UDim2.new(1, -16, 0.62, 0), Vector2.new(1, 0.5))
 local btn = Instance.new("ImageButton")
 btn.Name, btn.AnchorPoint, btn.Position = "QuestBtn", Vector2.new(0.5, 0.5), UDim2.new(1, -29, 0.5, 0)
 btn.Parent = rail
@@ -160,18 +163,31 @@ for _, o in ipairs({ cIcon, cTask, cWell, cClaim }) do o.ZIndex = 9 end
 cFill.ZIndex, cCount.ZIndex = 10, 11
 local shown -- the slot on the card
 
+local railScale = Instance.new("UIScale", rail)
 local function layout()
 	local h = gui.AbsoluteSize.Y
+	local phone = Keys.touch()
+	railScale.Scale = 1
+	card.root.Position = UDim2.new(1, phone and 0 or -72, 0.5, phone and 64 or 0)
+	if phone then -- in the upper right corner, the card below: the thumb needs the rest
+		local k = Keys.screen()
+		railScale.Scale = 0.72 * k
+		rail.Position = UDim2.new(1, -8 * k, 0, 64 * k + 21 * k)
+		player:SetAttribute("QuestRailY", 85 * k)
+		return
+	end
 	-- under the combo counter, above the corner button
 	local y = math.floor(math.min(math.max(h * 0.44 + 92, h * 0.6), h - 118))
 	rail.Position = UDim2.new(1, -16, 0, y)
 	player:SetAttribute("QuestRailY", y)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+Keys.Changed:Connect(layout)
 
 function refreshCard()
 	local open = ready()
 	badge.Visible, badgeText.Text = #open > 0, tostring(#open)
+	Drawer.mark("Right", "quests", #open)
 	local slot
 	if focus and os.clock() < focusUntil and (questOf(focus) or focus == "Chest") then slot = focus
 	elseif open[1] then slot = open[1]
@@ -198,7 +214,8 @@ end
 
 ------------------------------------------------------------ the arrow to where the quest is
 local mark = holder(gui, UDim2.fromOffset(150, 76), UDim2.new(), Vector2.new(0.5, 0.3))
-mark.Visible = false
+local markScale = Instance.new("UIScale", mark)
+mark.Name, mark.Visible = "QuestMark", false -- BloomHUD keeps its markers off this one
 local disc = box(mark, UDim2.fromOffset(44, 44), UDim2.fromScale(0.5, 0), P.GoldFace, 22, Vector2.new(0.5, 0))
 UI.addStroke(disc, 2.8, P.Ink)
 local markIcon = icon(disc, "quest", 34)
@@ -216,6 +233,7 @@ local function target(where, from) -- the closest spot, how near you have to be 
 	return best, (where == "Ice" or where == "Void") and 80 or 40
 end
 local function drawMark()
+	if player:GetAttribute("PipStep") then mark.Visible = false return end -- Pip shows the way (GuideClient)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local slot = questOf("First") and follow and "First" or follow
 	local q, p, c = nil, nil, nil
@@ -225,16 +243,23 @@ local function drawMark()
 	local dist = at and (at - root.Position).Magnitude or 0
 	mark.Visible = at ~= nil and dist > near
 	if not mark.Visible then return end
-	disc.BackgroundColor3, markIcon.Image, markText.Text = c.face, UI.Icons[q.icon], placeName(q.where) .. " " .. math.floor(dist)
+	disc.BackgroundColor3, markIcon.Image, markText.Text = c.face, UI.Icons[q.icon], (Keys.touch() and "" or placeName(q.where) .. " ") .. math.floor(dist)
 	local size = gui.AbsoluteSize
+	local phone = Keys.touch()
+	markScale.Scale = phone and 0.72 * Keys.screen() or 1
 	local from, to = Vector2.new(130, 250), size - Vector2.new(96, 205)
+	if phone then
+		local k = Keys.screen()
+		from, to = Vector2.new(150, 128) * k, size - Vector2.new(350, 130) * k
+	end
 	local mid, half = (from + to) / 2, (to - from) / 2
 	local v = workspace.CurrentCamera:WorldToViewportPoint(at)
 	local d = Vector2.new(v.X, v.Y) - mid
 	if v.Z < 0 then d = -d.Unit * 5000 end
 	local over = math.max(math.abs(d.X) / half.X, math.abs(d.Y) / half.Y, 1)
 	local x, y = mid.X + d.X / over, mid.Y + d.Y / over
-	if x > size.X - 390 and math.abs(y - rail.Position.Y.Offset) < 86 then y = rail.Position.Y.Offset - 86 end -- not on top of the card
+	if not phone and x > size.X - 390 and math.abs(y - rail.Position.Y.Offset) < 86 then y = rail.Position.Y.Offset - 86 end -- not on top of the card
+	if not phone and x > size.X - 160 and y > rail.Position.Y.Offset - 200 and y < rail.Position.Y.Offset then x = size.X - 160 end -- and not on the two buttons above it
 	mark.Position = UDim2.fromOffset(x, y)
 end
 
@@ -281,7 +306,8 @@ local function chips(parent, r, pos, align) -- what you get
 	local l = Instance.new("UIListLayout", row)
 	l.FillDirection, l.Padding, l.VerticalAlignment, l.SortOrder = Enum.FillDirection.Horizontal, UDim.new(0, 6), Enum.VerticalAlignment.Center, Enum.SortOrder.LayoutOrder
 	l.HorizontalAlignment = align or Enum.HorizontalAlignment.Center
-	for i, e in ipairs({ { r.pack and PACK_ICON[r.pack], r.pack, PACK_COLOR[r.pack] }, { r.gold and "coin", r.gold, P.GoldFace }, { r.nectar and "nectar", r.nectar, rgb(255, 172, 66) } }) do
+	local egg = Eggs[r.egg]
+	for i, e in ipairs({ { r.pack and PACK_ICON[r.pack], r.pack, PACK_COLOR[r.pack] }, { egg and egg.icon, r.egg, egg and egg.face }, { r.gold and "coin", r.gold, P.GoldFace }, { r.nectar and "nectar", r.nectar, rgb(255, 172, 66) } }) do
 		if e[1] then
 			local words = tostring(e[2])
 			local c = box(row, UDim2.fromOffset(40 + #words * 8.6, 28), UDim2.new(), e[3], 10)
@@ -331,6 +357,10 @@ local function fly(from, r)
 			end)
 		end
 	end
+	if r.egg then
+		local b = pg:FindFirstChild("SideHUD") and pg.SideHUD:FindFirstChild("WeaponsBtn")
+		one(Eggs[r.egg].icon, b and b.AbsolutePosition + b.AbsoluteSize / 2 - zero or Vector2.new(size.X - 45, size.Y * 0.7), 1)
+	end
 	if r.gold then one("coin", Vector2.new(36, size.Y - 140), math.clamp(r.gold // 40, 3, 8)) end
 	if r.nectar then
 		local jar = page:FindFirstChild("NectarChip", true)
@@ -340,7 +370,7 @@ local function fly(from, r)
 		one("nectar", to, math.clamp(r.nectar // 5, 1, 5))
 	end
 end
-local function collect(slot, from, plateOf)
+local function collect(slot, from, plateOf, quiet) -- quiet: a pack goes into the bag instead of opening right away
 	if busy then return end
 	busy = true
 	local ok, got = pcall(function() return Claim:InvokeServer(slot) end)
@@ -360,7 +390,7 @@ local function collect(slot, from, plateOf)
 		end
 		task.wait(got.pack and 0.85 or 0.8)
 		held = false
-		if got.pack and _G.OpenPackScene and _G.OpenPackScene(got.pack, function() if wasOpen then setOpen(true) end end) then
+		if got.pack and not quiet and _G.OpenPackScene and _G.OpenPackScene(got.pack, function() if wasOpen then setOpen(true) end end) then
 			win.Enabled = false -- slash it open right away, or keep it for later
 		else
 			render(true)
@@ -386,9 +416,13 @@ local function questCard(parent, slot, size, pos)
 	fit(text(inner, q.task, UDim2.new(1, -82, 0, 38), UDim2.fromOffset(74, 30), 15, SOFT, nil, LEFT), 15).TextYAlignment = Enum.TextYAlignment.Top
 	bar(inner, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 78), p.v / q.need, full and P.EmeraldFace or c.face, full and "DONE" or amount(q, p))
 	if q.kind == "types" then -- who is still missing
+		local n = math.min(#q.who, 7) -- two rows when there are more than seven
+		local two = #q.who > 7
 		for i, w in ipairs(q.who) do
+			local row = math.floor((i - 1) / n)
+			local inRow = math.min(n, #q.who - row * n)
 			local on = p.set and p.set[w]
-			local ic = icon(inner, Quests.CRITTER_ICONS[w], 32, UDim2.new((i - 0.5) / #q.who, 0, 0, 117))
+			local ic = icon(inner, Quests.CRITTER_ICONS[w], two and 20 or 32, UDim2.new(((i - 1) % n + 0.5 + (n - inRow) / 2) / n, 0, 0, two and 108 + row * 19 or 117))
 			if not on then ic.ImageColor3, ic.ImageTransparency = rgb(90, 70, 70), 0.45 end
 		end
 	else
@@ -398,7 +432,7 @@ local function questCard(parent, slot, size, pos)
 	chips(inner, q.reward, UDim2.fromOffset(8, 136))
 	local on = follow == slot
 	local b = UI.makeButton({
-		name = "Go", parent = inner, size = UDim2.new(1, -40, 0, 38), position = UDim2.new(0.5, 0, 1, -7), anchorPoint = Vector2.new(0.5, 1), text = full and "COLLECT!" or on and "FOLLOWING" or "FOLLOW",
+		name = full and "Collect" or "Go", parent = inner, size = UDim2.new(1, -40, 0, 38), position = UDim2.new(0.5, 0, 1, -7), anchorPoint = Vector2.new(0.5, 1), text = full and "COLLECT!" or on and "FOLLOWING" or "FOLLOW",
 		textSize = 19, faceColor = full and P.EmeraldFace or on and P.GoldFace or P.SlateFace, lipColor = full and P.EmeraldLip or on and P.GoldLip or P.SlateLip, cornerRadius = 11,
 	})
 	if full then
@@ -476,7 +510,7 @@ local function firstChapter()
 		text(g, "CHAPTER DONE!", UDim2.fromOffset(470, 44), UDim2.fromOffset(250, 24), 36, P.White, 3)
 		text(g, "Three quest lines and a few small ones every day are waiting behind this.", UDim2.fromOffset(430, 40), UDim2.fromOffset(270, 70), 17, DARK)
 		chips(g, C.chest, UDim2.fromOffset(0, 116)).Size = UDim2.fromOffset(968, 34)
-		local b = UI.makeButton({ parent = g, size = UDim2.fromOffset(260, 48), position = UDim2.fromOffset(485, 212), anchorPoint = Vector2.new(0.5, 1), text = "OPEN IT!", textSize = 24, faceColor = P.EmeraldFace, lipColor = P.EmeraldLip })
+		local b = UI.makeButton({ name = "Collect", parent = g, size = UDim2.fromOffset(260, 48), position = UDim2.fromOffset(485, 212), anchorPoint = Vector2.new(0.5, 1), text = "OPEN IT!", textSize = 24, faceColor = P.EmeraldFace, lipColor = P.EmeraldLip })
 		b.root.MouseButton1Click:Connect(function() collect("Chest", b.root.AbsolutePosition + b.root.AbsoluteSize / 2) end)
 	else
 		-- the step you are on, wide
@@ -492,7 +526,7 @@ local function firstChapter()
 		bar(g, UDim2.fromOffset(500, 26), UDim2.fromOffset(222, 84), p.v / q.need, full and P.EmeraldFace or P.GoldFace, full and "DONE" or amount(q, p))
 		text(g, "You get", UDim2.fromOffset(80, 34), UDim2.fromOffset(222, 124), 17, SOFT, nil, LEFT)
 		chips(g, q.reward, UDim2.fromOffset(296, 124), Enum.HorizontalAlignment.Left)
-		local b = UI.makeButton({ parent = g, size = UDim2.fromOffset(240, 46), position = UDim2.fromOffset(222, 168), text = full and "COLLECT!" or follow and "FOLLOWING" or "SHOW ME", textSize = 22, faceColor = full and P.EmeraldFace or follow and P.GoldFace or P.SkyFace, lipColor = full and P.EmeraldLip or follow and P.GoldLip or P.SkyLip })
+		local b = UI.makeButton({ name = full and "Collect" or "Go", parent = g, size = UDim2.fromOffset(240, 46), position = UDim2.fromOffset(222, 168), text = full and "COLLECT!" or follow and "FOLLOWING" or "SHOW ME", textSize = 22, faceColor = full and P.EmeraldFace or follow and P.GoldFace or P.SkyFace, lipColor = full and P.EmeraldLip or follow and P.GoldLip or P.SkyLip })
 		if full then
 			local s = Instance.new("UIScale", b.root)
 			TweenService:Create(s, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.05 }):Play()
@@ -555,9 +589,11 @@ local function daily(y)
 	local n = 0
 	for _, q in ipairs(D.q) do if q.got then n += 1 end end
 	local can = dayReady()
-	local art = icon(f, PACK_ICON[Quests.DailyChest.pack], 74, UDim2.new(1, -56, 0, 38))
+	local art = icon(f, PACK_ICON[Quests.DailyChest.pack], 70, UDim2.new(1, -72, 0, 38))
+	local egg = icon(f, Eggs[Quests.DailyChest.egg].icon, 50, UDim2.new(1, -34, 0, 46))
+	egg.ZIndex = art.ZIndex + 1
 	if D.chest then
-		art.ImageTransparency = 0.5
+		art.ImageTransparency, egg.ImageTransparency = 0.5, 0.5
 		icon(f, "check", 46, UDim2.new(1, -50, 0, 46)).ZIndex = 6
 		text(f, "See you tomorrow", UDim2.fromOffset(110, 30), UDim2.new(1, -112, 0, 80), 14, P.White, 1.8)
 	elseif can then
@@ -580,6 +616,12 @@ function render(force)
 		for i, slot in ipairs(Quests.ORDER) do questCard(page, slot, UDim2.fromOffset(248, 298), UDim2.fromOffset((i - 1) * 261, 72)) end
 		if state.Daily then daily(386) end
 	end
+end
+
+-- what the player is following, for Pip
+function _G.QuestFollowing()
+	local slot = questOf("First") and "First" or follow
+	if slot then return questOf(slot) end
 end
 
 ------------------------------------------------------------ input
@@ -632,12 +674,19 @@ end)
 
 RunService.RenderStepped:Connect(drawMark)
 task.spawn(function() -- slow things: the boss clock, the time until tomorrow, a wobble when something waits
-	local t = 0
+	local t, waits = 0, 0
 	while true do
 		task.wait(0.1)
 		t += 1
 		if state and gui.Enabled then
 			if focus and os.clock() > focusUntil then focus = nil refreshCard() end
+			-- while Pip is around nobody gets stuck on a reward they did not click
+			local fq, fp = questOf("First")
+			waits = player:GetAttribute("PipStep") and fq and fp.v >= fq.need and not win.Enabled and not busy and waits + 1 or 0
+			if waits > 65 then
+				waits = 0
+				task.spawn(collect, "First", card.root.AbsolutePosition + Vector2.new(40, 30), nil, true)
+			end
 			local q, p = questOf("Hunt")
 			local start = player:GetAttribute("QuestClock")
 			if q and q.within and start and p.v < q.need then
@@ -664,7 +713,7 @@ end)
 layout()
 do -- a picture needs a moment the first time it is shown: keep them all ready, tiny and unseen
 	local keep = holder(gui, UDim2.fromOffset(4, 4), UDim2.new(), Vector2.zero)
-	for _, n in ipairs({ "quest", "nectar", "paw", "water", "hive", "shield", "clock", "duel", "crown", "calendar", "check", "mob_thief", "mob_lurker", "mob_roller", "mob_snapper", "mob_gulper", "mob_fuse", "mob_raptor", "mob_krug", "mob_wolf", "boss_ice", "boss_void", "pack_common", "pack_rare", "pack_legendary" }) do
+	for _, n in ipairs({ "quest", "nectar", "paw", "water", "hive", "shield", "clock", "duel", "crown", "calendar", "check", "mob_thief", "mob_lurker", "mob_roller", "mob_snapper", "mob_gulper", "mob_fuse", "mob_raptor", "mob_krug", "mob_violet", "mob_hound", "mob_stump", "mob_peng", "mob_prickle", "mob_burble", "mob_chili", "boss_ice", "boss_void", "pack_common", "pack_rare", "pack_legendary" }) do
 		if UI.Icons[n] then icon(keep, n, 4, UDim2.fromOffset(2, 2)).ImageTransparency = 0.999 end
 	end
 end

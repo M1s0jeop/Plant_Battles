@@ -2,7 +2,7 @@
 -- Tap to quick-place or hold to preview placement (RMB cancels). Recast while active to swap positions.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -17,6 +17,9 @@ local Moves = require(RS:WaitForChild("PomMoves"))
 local ABILITY_ID = "pomegranate_clone"
 local COOLDOWN = 14.0
 local MAX_RANGE = 55.0
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("pomegranate_clone")):Connect(Up.live(myself, "pomegranate_clone", COOLDOWN, function(v) COOLDOWN = v MAX_RANGE = 55 * Up.dmg(myself, "pomegranate_clone") end))
 
 local lastCastTime = -COOLDOWN
 local cloneActive = false
@@ -48,8 +51,8 @@ local function computeAimPosition()
 	local r = char:FindFirstChild("HumanoidRootPart") or root
 	local startPos = r and r.Position or Vector3.new(0, 3, 0)
 
-	local vp = camera.ViewportSize
-	local ray = camera:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+	local from, way = UIS.ray(char, not UIS.touch())
+	local ray = { Origin = from, Direction = way }
 
 	local aimIgnore = { char }
 	local clonesFolder = workspace:FindFirstChild("ShadowClones")

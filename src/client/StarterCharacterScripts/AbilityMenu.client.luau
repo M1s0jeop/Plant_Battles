@@ -1,9 +1,19 @@
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- phone or not
+local PHONE = { -- the same sentence for somebody without a mouse
+    { "LMB to dash, RMB to pull", "FLY takes you to it, PULL drags it over" }, { "RMB cancels", "let go on the X to cancel" }, { "with the mouse", "with your finger" },
+    { "Click fires", "SHOOT fires" }, { "Press the key again", "Tap it again" }, { "press the key again", "tap it again" }, { "Press again", "Tap again" }, { "press again", "tap again" }, { "Space l", "OUT l" },
+}
+local function wording(str)
+    if Keys.touch() then for _, w in ipairs(PHONE) do str = str:gsub(w[1], w[2]) end end
+    return str
+end
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local RSsvc = game:GetService("ReplicatedStorage")
 local Prog = require(RSsvc:WaitForChild("PlantProgression"))
+local Up = require(RSsvc:WaitForChild("Upgrades")) -- levels, how many slots are open, what is upgraded
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -377,10 +387,23 @@ for _, ab in ipairs(ALL_ABILITIES) do
     ABILITY_DICT[ab.id] = ab
 end
 
+-- how many slots are open: levels open the 2nd, 3rd and 4th one. As long as nobody knows the level yet, all of them count
+local function openSlots()
+    return player:GetAttribute("Level") and Up.open(player) or MAX_SLOTS
+end
+local function closeSlots() -- what stands in a slot that is not open yet comes off
+    for i = openSlots() + 1, MAX_SLOTS do equipped[i] = nil end
+end
+closeSlots()
+local function cooldownOf(ab) -- with the upgrades, as short as possible: "4.5s"
+    return (string.format("%.1f", ab.cooldown * Up.cd(player, ab.id)):gsub("%.0$", "")) .. "s"
+end
+
 _G.MenuOpen = false
 
 -- Destroy any stale ScreenGuis from previous life so respawns never stack duplicates
-for _, oldName in ipairs({ "AbilityMenuGui", "AbilitiesBottomUI" }) do
+-- (the old ability bar stays until the new one is there)
+for _, oldName in ipairs({ "AbilityMenuGui" }) do
     local old = playerGui:FindFirstChild(oldName)
     if old then old:Destroy() end
 end
@@ -448,7 +471,7 @@ local modal = UI.makeModalWindow(overlay, {
     title = "PLANT LOADOUT",
     headerIcon = UI.Icons.skills,
     width = 740,
-    height = 508,
+    height = 542,
     position = UDim2.new(0.5, 0, 0.43, 0),
     headerFaceColor = MT and MT.header or P.EmeraldFace,
     headerLipColor = MT and MT.headerLip or P.EmeraldLip,
@@ -483,7 +506,7 @@ subHint.Size = UDim2.new(1, -40, 0, 18)
 subHint.AnchorPoint = Vector2.new(0.5, 0)
 subHint.Position = UDim2.new(0.5, 0, 0, UI.Doubled and 42 or 40)
 subHint.BackgroundTransparency = 1
-subHint.Text = "Click any ability card below to equip  •  Click an active slot to clear  •  Press [M] to close"
+subHint.Text = Keys.touch() and "Tap any ability card below to equip  •  Tap an active slot to clear" or "Click any ability card below to equip  •  Click an active slot to clear  •  Press [M] to close"
 subHint.TextSize = 11
 subHint.Font = UI.FontBody
 subHint.TextColor3 = MT and MT.hint or P.MutedText
@@ -670,7 +693,7 @@ for i = 1, MAX_SLOTS do
     end)
 
     sf.MouseButton1Click:Connect(function()
-        if equipped[i] then
+        if equipped[i] and i <= openSlots() then
             equipped[i] = nil
             _G.EquippedAbilities = equipped
         end
@@ -688,7 +711,7 @@ end
 -- =====================
 local abBg = Instance.new("Frame", body)
 abBg.Name = "AbilityAreaBG"
-abBg.Size = UDim2.new(0, 704, 0, 274)
+abBg.Size = UDim2.new(0, 704, 0, 250)
 abBg.AnchorPoint = Vector2.new(0.5, 0)
 abBg.Position = UDim2.new(0.5, 0, 0, 138)
 abBg.BackgroundColor3 = P.ForestWell
@@ -714,7 +737,7 @@ abContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
 -- Bottom live Preview Bar inside Loadout
 local previewFooter = Instance.new("Frame", body)
 previewFooter.Name = "AbilityPreviewFooter"
-previewFooter.Size = UDim2.new(0, 704, 0, 46)
+previewFooter.Size = UDim2.new(0, 704, 0, 104)
 previewFooter.AnchorPoint = Vector2.new(0.5, 1)
 previewFooter.Position = UDim2.new(0.5, 0, 1, -12)
 previewFooter.BackgroundColor3 = P.ForestWell
@@ -725,7 +748,7 @@ local footerStroke = UI.addStroke(previewFooter, 2.6, P.Ink)
 if MT then previewFooter.BackgroundColor3 = MT.footer end
 
 local previewTitlePill = Instance.new("Frame", previewFooter)
-previewTitlePill.Size = UDim2.new(0, 212, 1, -10)
+previewTitlePill.Size = UDim2.new(0, 212, 0, 36)
 previewTitlePill.Position = UDim2.new(0, 5, 0, 5)
 previewTitlePill.BackgroundColor3 = P.EmeraldFace
 previewTitlePill.BorderSizePixel = 0
@@ -755,10 +778,10 @@ UI.addTextStroke(previewTitleLbl, 2, P.Ink)
 Instance.new("UITextSizeConstraint", previewTitleLbl).MaxTextSize = 14
 
 local previewDescLbl = Instance.new("TextLabel", previewFooter)
-previewDescLbl.Size = UDim2.new(1, XMAS and -262 or -234, 1, -8)
+previewDescLbl.Size = UDim2.new(1, -234, 0, 38)
 previewDescLbl.Position = UDim2.new(0, 224, 0, 4)
 previewDescLbl.BackgroundTransparency = 1
-previewDescLbl.Text = "Hover over any ability card above to preview its mechanics, cooldown & combo synergy!"
+previewDescLbl.Text = Keys.touch() and "Tap any ability card above to see what it does!" or "Hover over any ability card above to preview its mechanics, cooldown & combo synergy!"
 previewDescLbl.TextScaled = true
 previewDescLbl.TextWrapped = true
 previewDescLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -767,7 +790,57 @@ previewDescLbl.TextColor3 = P.CreamText
 previewDescLbl.ZIndex = bz + 1
 local pdc = Instance.new("UITextSizeConstraint", previewDescLbl)
 pdc.MaxTextSize = 12
-pdc.MinTextSize = 9
+pdc.MinTextSize = 8
+
+-- the three upgrades of the ability that was clicked last (or that the mouse is on)
+local upgradeRows = require(RSsvc:WaitForChild("UpgradeRows")).build(previewFooter, {
+    size = UDim2.fromOffset(226, 52), places = { UDim2.fromOffset(6, 46), UDim2.fromOffset(239, 46), UDim2.fromOffset(472, 46) }, z = bz + 2,
+})
+local chosen, onCard -- the ability that was clicked, the one the mouse is on
+local mayUse -- (ability): is it unlocked? Known further down
+local function inspect(ab)
+    previewIconImg.Image = getAbilityIcon(ab)
+    previewTitleLbl.Text = string.upper(ab.name) .. " (" .. cooldownOf(ab) .. ")"
+    previewTitlePill.BackgroundColor3 = ab.color
+    local mega, tiny = Up.gift(player, ab.id) -- from a rare plant in the garden
+    previewDescLbl.Text = (mega and "Mega plant: +10% " .. string.lower(Up.Rows[ab.id][2].name) .. ". " or "") .. (tiny and "Tiny plant: 10% faster. " or "") .. wording(ab.description)
+    footerStroke.Color = P.Ink
+    upgradeRows.show(ab.id, mayUse(ab))
+end
+
+-- left of the slots: the level, right of them: the points
+local function sidePlate(x, right)
+    local shell = Instance.new("Frame", body)
+    shell.Size, shell.AnchorPoint, shell.Position = UDim2.fromOffset(96, 70), Vector2.new(right and 1 or 0, 0), UDim2.new(right and 1 or 0, x, 0, 51)
+    shell.BackgroundColor3, shell.BorderSizePixel, shell.ZIndex = P.GoldLip, 0, bz + 2
+    UI.addCorner(shell, 13)
+    UI.addStroke(shell, 2.8, P.Ink)
+    local face = Instance.new("Frame", shell)
+    face.Size, face.BackgroundColor3, face.BorderSizePixel, face.ZIndex = UDim2.new(1, 0, 1, -5), P.GoldFace, 0, bz + 3
+    UI.addCorner(face, 13)
+    UI.addGloss(face, 0.4, 0.72, 13)
+    local function line(y, h, px)
+        local l = Instance.new("TextLabel", face)
+        l.BackgroundTransparency, l.Font, l.TextColor3, l.TextSize, l.ZIndex = 1, UI.FontDisplay, P.White, px, bz + 6
+        l.Size, l.Position = UDim2.new(1, -8, 0, h), UDim2.fromOffset(4, y)
+        UI.addTextStroke(l, px > 16 and 2.4 or 1.7, P.Ink)
+        return l
+    end
+    return shell, face, line
+end
+local levelShell, levelFace, levelLine = sidePlate(14, false)
+levelShell.Name = "LevelPlate"
+local levelText, levelXP = levelLine(5, 24, 20), levelLine(47, 13, 11)
+local levelWell = Instance.new("Frame", levelFace)
+levelWell.Size, levelWell.Position, levelWell.BackgroundColor3, levelWell.BorderSizePixel, levelWell.ZIndex = UDim2.new(1, -18, 0, 11), UDim2.fromOffset(9, 33), P.ForestWell, 0, bz + 5
+UI.addCorner(levelWell, 6)
+UI.addStroke(levelWell, 2, P.Ink)
+local levelFill = Instance.new("Frame", levelWell)
+levelFill.BackgroundColor3, levelFill.BorderSizePixel, levelFill.ZIndex = P.EmeraldFace, 0, bz + 6
+UI.addCorner(levelFill, 6)
+local pointShell, pointFace, pointLine = sidePlate(-14, true)
+pointShell.Name = "PointPlate"
+local pointText, pointWord = pointLine(5, 32, 29), pointLine(40, 16, 12)
 
 local abGrid = Instance.new("UIGridLayout", abContainer)
 abGrid.CellSize = UDim2.new(0, 158, 0, 148)
@@ -903,6 +976,7 @@ local lockCards = {}
 local function isLocked(ab)
     return not unlockedSet[ab.id]
 end
+mayUse = function(ab) return not isLocked(ab) end
 
 local LOCKED_TOP = UI.Doubled and Color3.fromRGB(104, 138, 130) or Color3.fromRGB(70, 86, 82)
 local LOCKED_BOT = UI.Doubled and LOCKED_TOP or Color3.fromRGB(48, 62, 58)
@@ -910,10 +984,12 @@ local LOCKED_LIP = UI.Doubled and Color3.fromRGB(58, 82, 80) or Color3.fromRGB(3
 
 local abilityCards = {}
 for idx, ab in ipairs(ALL_ABILITIES) do
+    if idx % 5 == 0 then task.wait() end -- a few cards per frame: all of them at once was a hitch at every respawn
     local stg = abilityStage[ab.id] or 1
     local locked = isLocked(ab)
 
     local card = Instance.new("TextButton", abContainer)
+    card.Name = "Ability_" .. ab.id
     card.LayoutOrder = groupedLayout[ab.id] or (idx + 9000)
     card.BackgroundTransparency = 1
     card.BorderSizePixel = 0
@@ -1042,12 +1118,15 @@ for idx, ab in ipairs(ALL_ABILITIES) do
     }
 
     card.MouseButton1Click:Connect(function()
+        chosen = ab -- its upgrades stay below
+        inspect(ab)
         if isLocked(ab) then return end
         for s, id in pairs(equipped) do
             if id == ab.id then return end
         end
-        for i = 1, MAX_SLOTS do
-            if not equipped[i] then
+        local open = openSlots()
+        for i = 1, open do
+            if not equipped[i] or open == 1 then -- with a single slot it takes the place of the other one
                 equipped[i] = ab.id
                 _G.EquippedAbilities = equipped
                 return
@@ -1056,15 +1135,16 @@ for idx, ab in ipairs(ALL_ABILITIES) do
     end)
 
     card.MouseEnter:Connect(function()
-        previewIconImg.Image = getAbilityIcon(ab)
-        previewTitleLbl.Text = string.upper(ab.name) .. " (" .. ab.cooldown .. "s)"
-        previewTitlePill.BackgroundColor3 = ab.color
-        previewDescLbl.Text = ab.description
-        footerStroke.Color = P.Ink
+        onCard = ab
+        inspect(ab)
         if isLocked(ab) then return end
         faceGrad.Color = UI.toneSeq(UI.lighten(ab.color, 0.25), UI.lighten(ab.color, 0.08))
     end)
     card.MouseLeave:Connect(function()
+        if onCard == ab then
+            onCard = nil
+            task.delay(0.12, function() if not onCard and chosen and gui.Parent then inspect(chosen) end end)
+        end
         if not isLocked(ab) then
             faceGrad.Color = UI.toneSeq(UI.lighten(ab.color, 0.14), ab.color)
         end
@@ -1081,12 +1161,23 @@ for idx, ab in ipairs(ALL_ABILITIES) do
         shell.Size = UDim2.new(1, 0, 1, 0)
     end)
 
+    local arrow = Instance.new("TextLabel", face) -- there is a point left for this one
+    arrow.Name, arrow.Size, arrow.AnchorPoint, arrow.Position = "CanUpgrade", UDim2.fromOffset(24, 24), Vector2.new(1, 0), UDim2.new(1, -8, 0, 36)
+    arrow.BackgroundColor3, arrow.BorderSizePixel, arrow.Text, arrow.TextSize, arrow.Font, arrow.TextColor3 = P.EmeraldFace, 0, "+", 22, UI.FontDisplay, P.White
+    arrow.ZIndex, arrow.Visible = cz + 6, false
+    UI.addCorner(arrow, 12)
+    UI.addStroke(arrow, 2.2, P.Ink)
+    UI.addTextStroke(arrow, 1.8, P.Ink)
+    lockCards[ab.id].arrow, lockCards[ab.id].cdPill = arrow, cdPill
+
     abilityCards[idx] = { card = card, shell = shell, status = sl, stroke = cs, ab = ab, lastEqText = "" }
 end
 
 -- =====================
 -- UPDATE LOOP & BOTTOM CARTOON ACTION DOCK
 -- =====================
+local oldBar = playerGui:FindFirstChild("AbilitiesBottomUI")
+if oldBar then oldBar:Destroy() end
 local bottomGui = Instance.new("ScreenGui")
 bottomGui.Name = "AbilitiesBottomUI"
 bottomGui.ResetOnSpawn = false
@@ -1138,6 +1229,22 @@ UI.addGloss(dockFace, 0.28, 0.84, 18)
 -- Subtle botanical leaf sprigs on the dock's upper corners
 UI.addLeafSprig(dockFrame, UDim2.new(0, 2, 0, 4), Vector2.new(0.5, 0.5), 0.85, false, 19)
 UI.addLeafSprig(dockFrame, UDim2.new(1, -2, 0, 4), Vector2.new(0.5, 0.5), 0.85, true, 19)
+
+-- the level, on the lower edge of the dock
+local xpBar = Instance.new("Frame", dockFrame)
+xpBar.Name, xpBar.Size, xpBar.AnchorPoint, xpBar.Position = "LevelBar", UDim2.fromOffset(340, 9), Vector2.new(0.5, 0.5), UDim2.new(0.5, 14, 1, -6)
+xpBar.BackgroundColor3, xpBar.BorderSizePixel, xpBar.ZIndex = P.ForestWell, 0, 20
+UI.addCorner(xpBar, 6)
+UI.addStroke(xpBar, 2.4, P.Ink)
+local xpFill = Instance.new("Frame", xpBar)
+xpFill.BackgroundColor3, xpFill.BorderSizePixel, xpFill.ZIndex = P.GoldFace, 0, 21
+UI.addCorner(xpFill, 6)
+local xpDisc = Instance.new("TextLabel", xpBar)
+xpDisc.Size, xpDisc.AnchorPoint, xpDisc.Position = UDim2.fromOffset(32, 22), Vector2.new(0.5, 0.5), UDim2.new(0, -14, 0.5, 0)
+xpDisc.BackgroundColor3, xpDisc.BorderSizePixel, xpDisc.Font, xpDisc.TextSize, xpDisc.TextColor3, xpDisc.ZIndex, xpDisc.Text = P.GoldFace, 0, UI.FontDisplay, 15, P.White, 22, "1"
+UI.addCorner(xpDisc, 10)
+UI.addStroke(xpDisc, 2.4, P.Ink)
+UI.addTextStroke(xpDisc, 1.8, P.Ink)
 
 local bottomSlots = {}
 local SLOT_KEYS = {"Q", "E", "R", "F"}
@@ -1289,14 +1396,27 @@ end
 
 RunService.Heartbeat:Connect(function()
     _G.AbilityCooldowns = _G.AbilityCooldowns or {}
+    local openNow = openSlots()
     for i = 1, 4 do
         local abName = _G.EquippedAbilities[i]
         local s = bottomSlots[i]
         local ab = abName and ABILITY_DICT[abName]
-
-        if ab then
+        if i > openNow then
+            if s.lastAb ~= "__LOCK__" then
+                s.lastAb, s.badge, s.rested = "__LOCK__", nil, false
+                s.shell.BackgroundColor3 = P.ForestWell
+                s.grad.Color = UI.toneSeq(P.ForestRow, P.ForestWell)
+                s.gloss.Visible = false
+                s.keyCap.BackgroundColor3 = P.SlateFace
+                s.iconImg.Image, s.iconImg.ImageTransparency, s.iconImg.Visible = UI.Icons.lock, 0.1, true
+                s.iconLabel.Visible = false
+                s.nameLabel.Text = "LEVEL " .. Up.SLOTS[i]
+                s.nameLabel.TextColor3 = P.CreamText
+                s.stackBadge.Visible, s.cdOverlay.Visible, s.cdText.Visible = false, false, false
+            end
+        elseif ab then
             if s.lastAb ~= abName then
-                s.lastAb = abName
+                s.lastAb, s.rested = abName, false
                 s.shell.BackgroundColor3 = UI.darken(ab.color, 0.56)
                 s.grad.Color = UI.toneSeq(UI.lighten(ab.color, 0.16), ab.color)
                 s.gloss.Visible = true
@@ -1309,28 +1429,25 @@ RunService.Heartbeat:Connect(function()
             end
 
             local cdInfo = _G.AbilityCooldowns[abName]
-            if cdInfo and cdInfo.stackText then
-                s.stackBadge.Text = cdInfo.stackText
-                s.stackBadge.TextColor3 = P.GoldFace
-                s.stackBadge.Visible = true
-            elseif cdInfo and cdInfo.charges ~= nil then
-                s.stackBadge.Text = cdInfo.charges .. "/3"
-                s.stackBadge.TextColor3 = P.GoldFace
-                s.stackBadge.Visible = true
-            else
-                s.stackBadge.Visible = false
+            local badge = cdInfo and (cdInfo.stackText or cdInfo.charges ~= nil and cdInfo.charges .. "/3") or false
+            if badge ~= s.badge then -- only what is new is written
+                s.badge = badge
+                if badge then s.stackBadge.Text = badge s.stackBadge.TextColor3 = P.GoldFace end
+                s.stackBadge.Visible = badge ~= false
             end
 
             if cdInfo then
                 local rem = cdInfo.cd - (tick() - cdInfo.lastUsed)
                 if rem > 0 then
+                    s.rested = false
                     s.wasOnCD = true
                     s.cdOverlay.Visible = true
                     s.cdOverlay.Size = UDim2.new(1, 0, math.clamp(rem / cdInfo.cd, 0, 1), 0)
                     s.cdText.Visible = true
                     s.cdText.Text = string.format("%.1f", rem)
                     s.iconImg.ImageTransparency = 0.45
-                else
+                elseif not s.rested then
+                    s.rested = true
                     s.cdOverlay.Visible = false
                     s.cdText.Visible = false
                     s.cdText.Text = ""
@@ -1342,7 +1459,8 @@ RunService.Heartbeat:Connect(function()
                         TweenService:Create(s.readyFlash, TweenInfo.new(0.45), { BackgroundTransparency = 1 }):Play()
                     end
                 end
-            else
+            elseif not s.rested then
+                s.rested = true
                 s.cdOverlay.Visible = false
                 s.cdText.Visible = false
                 s.cdText.Text = ""
@@ -1351,6 +1469,7 @@ RunService.Heartbeat:Connect(function()
         else
             if s.lastAb ~= "__EMPTY__" then
                 s.lastAb = "__EMPTY__"
+                s.badge = nil
                 s.shell.BackgroundColor3 = P.ForestWell
                 s.grad.Color = UI.toneSeq(P.ForestRow, P.ForestWell)
                 s.gloss.Visible = false
@@ -1374,10 +1493,18 @@ RunService.Heartbeat:Connect(function()
         local sd = slotFrames[i]
         local aid = equipped[i]
         local ab = aid and ABILITY_DICT[aid]
-        local key = aid or "__EMPTY__"
+        local key = i > openNow and "__LOCK__" or aid or "__EMPTY__"
         if sd.lastAid ~= key then
             sd.lastAid = key
-            if ab then
+            if i > openNow then
+                sd.shell.BackgroundColor3 = UI.darken(MT and MT.empty or P.ForestWell, 0.7)
+                sd.grad.Color = UI.toneSeq(MT and MT.empty or P.ForestRow, MT and MT.empty or P.ForestWell)
+                sd.gloss.Visible = false
+                sd.keyLabel.BackgroundColor3 = P.SlateFace
+                sd.iconImg.Image, sd.iconImg.Visible, sd.icon.Visible = UI.Icons.lock, true, false
+                sd.name.Text, sd.name.TextColor3 = "OPENS AT LEVEL " .. Up.SLOTS[i], P.CreamText
+                if sd.clearBadge then sd.clearBadge.Visible = false end
+            elseif ab then
                 sd.shell.BackgroundColor3 = UI.darken(ab.color, 0.56)
                 sd.grad.Color = UI.toneSeq(UI.lighten(ab.color, 0.16), ab.color)
                 sd.gloss.Visible = true
@@ -1417,7 +1544,7 @@ RunService.Heartbeat:Connect(function()
         if cd.lastEqText ~= stateKey then
             cd.lastEqText = stateKey
             if isEq then
-                cd.status.Text = "✓ SLOT " .. sn .. " [" .. SLOT_KEYS[sn] .. "]"
+                cd.status.Text = "✓ SLOT " .. sn .. (Keys.touch() and "" or " [" .. SLOT_KEYS[sn] .. "]")
                 cd.status.BackgroundColor3 = P.GoldFace
                 cd.status.TextColor3 = P.White
                 cd.stroke.Thickness = 3.5
@@ -1430,6 +1557,39 @@ RunService.Heartbeat:Connect(function()
         end
     end
 end)
+
+-- ===== Level, points and what can be upgraded =====
+local function refreshLevel()
+    local level, xp, need = player:GetAttribute("Level"), player:GetAttribute("LevelXP") or 0, player:GetAttribute("LevelNeed") or 1
+    local points = player:GetAttribute("UpPoints") or 0
+    xpBar.Visible = level ~= nil
+    levelText.Text, levelXP.Text = "LEVEL " .. (level or 1), xp .. " / " .. need .. " XP"
+    xpDisc.Text = tostring(level or 1)
+    local k = math.clamp(xp / need, 0, 1)
+    levelFill.Size, levelFill.Visible = UDim2.fromScale(math.max(k, 0.12), 1), k > 0.01
+    xpFill.Visible = k > 0.01
+    TweenService:Create(xpFill, TweenInfo.new(0.35), { Size = UDim2.fromScale(math.max(k, 0.05), 1) }):Play()
+    pointText.Text, pointWord.Text = tostring(points), points == 1 and "POINT LEFT" or "POINTS LEFT"
+    pointShell.BackgroundColor3, pointFace.BackgroundColor3 = points > 0 and P.EmeraldLip or P.SlateLip, points > 0 and P.EmeraldFace or P.SlateFace
+    for id, info in pairs(lockCards) do
+        info.arrow.Visible = points > 0 and unlockedSet[id] == true and Up.lv(player, id, 1) + Up.lv(player, id, 2) + Up.lv(player, id, 3) < 3 * Up.MAX
+        info.cdPill.Text = cooldownOf(info.ab)
+    end
+    local now = onCard or chosen
+    if now then previewTitleLbl.Text = string.upper(now.name) .. " (" .. cooldownOf(now) .. ")" end
+end
+local levelConns, levelDirty = {}, false
+for _, name in ipairs({ "Level", "LevelXP", "LevelNeed", "UpPoints" }) do
+    levelConns[#levelConns + 1] = player:GetAttributeChangedSignal(name):Connect(function()
+        if name == "Level" then closeSlots() end
+        if levelDirty then return end
+        levelDirty = true
+        task.defer(function() levelDirty = false if gui.Parent then refreshLevel() end end)
+    end)
+end
+chosen = ABILITY_DICT[equipped[1] or "vine_grapple"]
+inspect(chosen)
+refreshLevel()
 
 -- =====================
 -- CHRISTMAS DECORATIONS
@@ -1457,8 +1617,8 @@ if XMAS then
     snow(headerFace, 210, 38, UDim2.new(0.74, 0, 0, 0), hz + 3, true)
     deco(headerFace, H.santa_hat, 52, UDim2.new(0, 14, 0.5, -42), -20, hz + 6)
     deco(headerFace, H.holly, 46, UDim2.new(0.5, 128, 0.5, 2), 8, hz + 4)
-    deco(body, H.gift, 74, UDim2.new(1, 4, 1, -22), 6, bz + 6)
-    deco(body, H.candy_cane, 74, UDim2.new(0, -4, 1, -34), -14, bz + 6)
+    deco(body, H.gift, 46, UDim2.new(1, 8, 1, -10), 6, bz + 6)
+    deco(body, H.candy_cane, 54, UDim2.new(0, -8, 1, -30), -14, bz + 1)
 
     for i, c in ipairs(abilityCards) do
         snow(c.shell, i % 2 == 0 and 92 or 108, i % 2 == 0 and 20 or 23, UDim2.new(0.5, i % 3 * 5 - 5, 0, 0), cz + 8, i % 2 == 0)
@@ -1592,6 +1752,16 @@ local menuDevApi = UI.makeButton({
     zIndex = headerFace.ZIndex + 2,
 })
 
+-- only the owner of the game sees them (GardenService says who that is, and refuses everybody else)
+local function showDevButtons()
+    local mine = player:GetAttribute("Tester") == true
+    hudDevApi.root.Visible, menuDevApi.root.Visible = mine and not Keys.touch(), mine -- on a phone only the one in the window
+    dockCluster.Visible = not Keys.touch() -- there the buttons of TouchClient are the ability bar
+end
+Keys.Changed:Connect(showDevButtons)
+showDevButtons()
+player:GetAttributeChangedSignal("Tester"):Connect(showDevButtons)
+
 local function updateDevButtons()
     local label = isDevMode and "DEV: ON" or "DEV: OFF"
     local faceCol = isDevMode and P.GoldFace or P.SlateFace
@@ -1664,7 +1834,7 @@ if gardenRemotes then
             end
             local anyEquipped = false
             for slot, id in pairs(equipped) do
-                if id and not unlockedSet[id] then
+                if id and (not unlockedSet[id] or slot > openSlots()) then
                     equipped[slot] = nil
                 elseif id then
                     anyEquipped = true
@@ -1675,6 +1845,8 @@ if gardenRemotes then
             end
             _G.EquippedAbilities = equipped
             refreshLocks()
+            refreshLevel()
+            if onCard or chosen then inspect(onCard or chosen) end
         end)
     end
     if req then req:FireServer() end

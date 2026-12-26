@@ -856,15 +856,12 @@ end
 ------------------------------------------------------------ building one
 local PITCH = { acid_puddle = 0.46, peel_trap = 0.36, sunflower_orbs = 0.4, vine_thicket = 0.24, ketchup_slick = 0.24, mushroom_cloud = 0.24, pomegranate = 0.26, thorn_slash = 0.26 } -- flat things are seen a little from above
 local PLANT_LOOK = { ["Vine Plant"] = V.Look.Garden, ["Coconut Palm"] = Coco.Palm }
-function M.build(id, plant, skin, char) -- skin: an id from PlantSkins, or nil for the ordinary look
-	local make = E[id]
-	if not make then return end
-	local X = kit(skin and V.Look[skin] or PLANT_LOOK[plant], char)
+local function assemble(id, make, X)
 	local was, was2 = V.track, FX.track
 	V.track, FX.track = X.list, X.list
 	local ok, high, wide, draw = pcall(make, X)
 	V.track, FX.track = was, was2
-	local out = { high = ok and high or 6, wide = ok and wide or 4, pitch = PITCH[id] }
+	local out = { high = ok and high or 6, wide = ok and wide or 4, pitch = PITCH[id], kit = X }
 	function out.kill() for _, p in ipairs(X.list) do p:Destroy() end table.clear(X.list) end
 	if not ok then warn("AbilityExhibits " .. id .. ": " .. tostring(high)) out.kill() return end
 	local broken = false
@@ -877,4 +874,8 @@ function M.build(id, plant, skin, char) -- skin: an id from PlantSkins, or nil f
 	end
 	return out
 end
+function M.build(id, plant, skin, char) -- skin: an id from PlantSkins, or nil for the ordinary look
+	if E[id] then return assemble(id, E[id], kit(skin and V.Look[skin] or PLANT_LOOK[plant], char)) end
+end
+function M.custom(name, char, make) return assemble(name, make, kit(V.Look.Garden, char)) end -- something that is no ability (the weapon hall): make(X) returns high, wide, draw(t)
 return M

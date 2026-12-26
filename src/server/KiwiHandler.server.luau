@@ -4,6 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("KiwiRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local KiwiDisengage, KiwiFX = Abilities:WaitForChild("KiwiDisengage"), Abilities:WaitForChild("KiwiFX")
 
@@ -12,14 +13,14 @@ local function push(body, root, char, player, shadow) -- body: who bursts the ki
 	local pushed = {}
 	for _, e in ipairs(CombatTargets.getAll(char)) do
 		local d = e.root.Position - root.Position
-		if d.Magnitude <= Rules.PUSH_RADIUS and e.model ~= body then
+		if d.Magnitude <= Rules.PUSH_RADIUS * Up.sp(player, "kiwi_disengage") and e.model ~= body then
 			local dir = d * Vector3.new(1, 0, 1)
 			dir = dir.Magnitude > 0.1 and dir.Unit or Vector3.new(0, 0, -1)
 			if e.model.Name == "KiwiBall" then
 				if _G.KiwiBallAPI then _G.KiwiBallAPI.cannon(e.model, player, dir) end
 			else
 				local bv = Instance.new("BodyVelocity")
-				bv.Velocity = (dir + Vector3.new(0, 0.4, 0)).Unit * Rules.PUSH_FORCE
+				bv.Velocity = (dir + Vector3.new(0, 0.4, 0)).Unit * Rules.PUSH_FORCE * Up.dmg(player, "kiwi_disengage")
 				bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 				bv.Parent = e.root
 				Debris:AddItem(bv, 0.25)
@@ -36,7 +37,7 @@ KiwiDisengage.OnServerEvent:Connect(function(player)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then return end
 	local now = os.clock()
-	if lastUsed[player] and now - lastUsed[player] < Rules.PUSH_COOLDOWN - 0.3 then return end
+	if lastUsed[player] and now - lastUsed[player] < Rules.PUSH_COOLDOWN * Up.cd(player, "kiwi_disengage") - 0.3 then return end
 	lastUsed[player] = now
 	push(char, root, char, player)
 end)

@@ -1,7 +1,7 @@
 -- BananaClient: Banana Surf. Your own screen moves your character, so the ride is smooth; the server only looks who you ram.
 -- It goes mostly straight; the movement keys (or the stick) only nudge it left or right. Hop with jump, press the key again to flip off and kick the banana away: it shoots on and bursts.
 
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -16,6 +16,9 @@ local Moves = require(RS:WaitForChild("BananaMoves"))
 local Path = require(RS:WaitForChild("BananaPath"))
 
 local COOLDOWN = Path.RIDE_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("banana_surf")):Connect(Up.live(myself, "banana_surf", COOLDOWN, function(v) COOLDOWN = v end))
 local HOVER = 2.25             -- the feet are this high above the ground (the banana is in between)
 local MAX_STEP_CLIMB = 6       -- smooth glide up stairs/slopes without climbing vertical walls
 local GLIDE_GRAVITY, MAX_FALL = 30, 46
@@ -100,7 +103,7 @@ local function step(dt)
 	if root.Anchored or root:FindFirstChildWhichIsA("BodyMover") then fall() return end
 	R.t += dt
 	if R.t >= Path.RIDE_TIME then kick() return end
-	local speed = Path.rideSpeed(R.t)
+	local speed = Path.rideSpeed(R.t) * Up.sp(myself, "banana_surf")
 	R.power = math.clamp(R.t / Path.RIDE_ACCEL, 0, 1)
 
 	-- steering

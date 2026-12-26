@@ -1,6 +1,6 @@
 -- ThornSlashClient: the rose blade. Every press uses a charge and is the next step of the combo: cut, cut back, spin-dash-spin.
 -- It starts here at once; the server (ThornSlashHandler) counts the charges too and puts this screen right.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local FX = require(RS:WaitForChild("BossFX"))
@@ -20,8 +20,12 @@ local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local function myKey()
 	for slot, id in pairs(_G.EquippedAbilities or {}) do if id == ID then return KEYS[slot] end end
 end
+local COOLDOWN = S.recharge
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("thorn_slash")):Connect(Up.live(myself, "thorn_slash", COOLDOWN, function(v) COOLDOWN = v end))
 local function fill(now)
-	while n < S.charges and now - since >= S.recharge do n += 1 since += S.recharge end
+	while n < S.charges and now - since >= COOLDOWN do n += 1 since += COOLDOWN end
 end
 
 local function enemyAhead(dir) -- whom the cut is meant for
@@ -79,7 +83,7 @@ ThornSlash.OnClientEvent:Connect(function(seq, charges, rest, nextStep, wait, wh
 	fill(now)
 	seq = math.max(seq, born)
 	n = math.clamp(charges - (sent - seq), 0, S.charges) -- the ones you have used in the meantime
-	since = now - (S.recharge - rest)
+	since = now - (COOLDOWN - rest)
 	if seq == sent then step, till = nextStep, now + wait end
 	if what == "gift" then Moves.gift(char) end
 	if hits and hits > 0 then FX.shake(what == 4 and 0.22 or 0.12) end
@@ -91,7 +95,7 @@ RunService.Heartbeat:Connect(function()
 	if wish > now and n > 0 and now >= ready and not Moves.busy(char) then cast(now) end -- pressed a moment too early
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
 	local words = step == 3 and now < till and "SPIN " .. n or n .. "/" .. S.charges
-	_G.AbilityCooldowns[ID] = n > 0 and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = tick() - (now - since), cd = S.recharge, stackText = words }
+	_G.AbilityCooldowns[ID] = n > 0 and { lastUsed = 0, cd = 0, stackText = words } or { lastUsed = tick() - (now - since), cd = COOLDOWN, stackText = words }
 end)
 UIS.InputBegan:Connect(function(input, processed)
 	if processed or input.KeyCode ~= myKey() or Moves.busy(char) then return end

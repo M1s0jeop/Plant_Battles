@@ -125,7 +125,7 @@ local function cracks(cf, size, life, color, n) -- dark zigzags that run out fro
 			c.p.Size = V3(max(0.03, c.w * gone), 0.09, max(0.03, (to - c.a).Magnitude + c.w * 0.5))
 			c.p.CFrame = cf * CFrame.lookAt(mid, mid + (c.b - c.a))
 		end
-	end, function() for _, c in ipairs(W) do c.p:Destroy() end end)
+	end, function() for _, c in ipairs(W) do V.drop(c) end end)
 end
 local function standing(pos, n) return CFrame.fromMatrix(pos, n:Cross(math.abs(n.Y) > 0.9 and V3(0.3, 0.1, 0.95) or UP).Unit, n) end
 local function floor(pos, down) return V.ground(pos, 3, down or 14) end
@@ -143,8 +143,8 @@ local function drawNut(N, cf, size, open) -- open: how far the halves lean apart
 end
 M.bits = { newNut = newNut, drawNut = drawNut, Fresh = Fresh, Gold = Gold } -- for AbilityExhibits
 local function killNut(N)
-	N.a.p:Destroy() N.b.p:Destroy()
-	if N.core then N.core.p:Destroy() end
+	V.drop(N.a) V.drop(N.b)
+	if N.core then V.drop(N.core) end
 end
 local function burstNut(cf, size, look, power, push) -- the halves fly apart, the kernel bursts out
 	local pos = cf.Position
@@ -159,7 +159,7 @@ local function burstNut(cf, size, look, power, push) -- the halves fly apart, th
 			at += v * dt
 			turn = CFrame.fromAxisAngle(ax, dt * 8) * turn
 			V.put(q, C(at) * turn, size * (1 - FX.smooth((k - 0.65) / 0.35)) + V3(0.01, 0.01, 0.01))
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 	V.fling("ntKernel", look.tint, pos, 4, { size = min(size.X, size.Z) * 0.42, power = power * 0.9, life = 0.9, up = 0.6, push = push })
 	chips(pos, look, 9, power * 1.3, size.Z * 0.32, push)
@@ -231,7 +231,7 @@ function M.nut(model) -- a nut of the wall, found by its tag
 				stage, open = s, OPEN[s]
 				killNut(N)
 				N = newNut(look, s == 2)
-				if s == 1 then N.b.p:Destroy() N.b = V.piece("ntHalfB", look.tint) end
+				if s == 1 then V.drop(N.b) N.b = V.piece("ntHalfB", look.tint) end
 				drawNut(N, rest, size, open)
 				chips(body.Position + UP * size.Y * 0.2, look, s * 6, 24, 0.95)
 				dust(body.Position, look, 6, size.Z * 0.8, 9)
@@ -292,7 +292,7 @@ local function dropShells(H, power) -- helmet and pads fly off
 			at += v * dt
 			turn *= A(dt * 7, dt * 4, dt * 8)
 			V.put(q, C(at) * turn, s * (1 - FX.smooth((k - 0.6) / 0.4)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 function M.giant(char, time, shadow)
@@ -301,7 +301,7 @@ function M.giant(char, time, shadow)
 	if not head then return end
 	local look = lookOf(shadow, true)
 	local old = giants[char]
-	if old then old.over = true for _, q in ipairs(old.all) do q.p:Destroy() end end
+	if old then old.over = true for _, q in ipairs(old.all) do V.drop(q) end end
 	local H = { char = char, shadow = shadow, all = {}, hit = -9, t0 = os.clock(), last = nil, walked = 0 }
 	giants[char] = H
 	for i = 1, 2 do H.all[i] = V.piece("ntHelm", lookOf(shadow).tint) end
@@ -342,7 +342,7 @@ function M.giant(char, time, shadow)
 	H.job = FX.run(time + 6, function(_, t, dt)
 		if H.over then return end
 		local root = rootOf(char)
-		if not root or not head.Parent then H.over = true for _, q in ipairs(H.all) do q.p:Destroy() end return end
+		if not root or not head.Parent then H.over = true for _, q in ipairs(H.all) do V.drop(q) end return end
 		local hide = inEyes(char) and 1 or 0
 		local till = char:GetAttribute("GiantUntil")
 		local left = shadow and time - t or till and till - V.now() or 9
@@ -405,7 +405,7 @@ function M.giant(char, time, shadow)
 			sound("creak2", head, 0.16, 1.2 + rand() * 0.2, 0.3)
 		end
 		if shadow and t > time then M.small(char, "over") end
-	end, function() if giants[char] == H then giants[char] = nil end if not H.over then for _, q in ipairs(H.all) do q.p:Destroy() end end end)
+	end, function() if giants[char] == H then giants[char] = nil end if not H.over then for _, q in ipairs(H.all) do V.drop(q) end end end)
 end
 function M.small(char, how)
 	local H = char and giants[char]
@@ -413,7 +413,7 @@ function M.small(char, how)
 	giants[char], H.over = nil, true
 	local look = lookOf(H.shadow, true)
 	local root = rootOf(char)
-	if inEyes(char) then for _, q in ipairs(H.all) do q.p:Destroy() end else dropShells(H, 15) end
+	if inEyes(char) then for _, q in ipairs(H.all) do V.drop(q) end else dropShells(H, 15) end
 	if not root then return end
 	local pos = root.Position
 	if inEyes(char) then pos -= UP * 2.5 end
@@ -452,7 +452,7 @@ local function newShield(char, look)
 	S.job = FX.run(12, function(_, t, dt)
 		if S.over then return end
 		local root = rootOf(char)
-		if not root then S.over = true S.half.p:Destroy() S.ram.p:Destroy() if shields[char] == S then shields[char] = nil end return end
+		if not root then S.over = true V.drop(S.half) V.drop(S.ram) if shields[char] == S then shields[char] = nil end return end
 		local sc = scaleOf(char)
 		local pop = FX.back(clamp((os.clock() - S.t0) / 0.2, 0.02, 1))
 		local since = os.clock() - S.hit
@@ -477,7 +477,7 @@ local function newShield(char, look)
 		S.half.p.LocalTransparencyModifier, S.ram.p.LocalTransparencyModifier = clear, clear * 0.7
 		S.ram.p.Color = look.iron:Lerp(look.hot, clamp(heat * (0.8 + 0.2 * sin(t * 20)), 0, 1))
 		S.ram.p.Material = heat > 0.45 and Enum.Material.Neon or Enum.Material.SmoothPlastic
-	end, function() if shields[char] == S then shields[char] = nil end if not S.over then S.over = true S.half.p:Destroy() S.ram.p:Destroy() end end)
+	end, function() if shields[char] == S then shields[char] = nil end if not S.over then S.over = true V.drop(S.half) V.drop(S.ram) end end)
 	return S
 end
 local function putAway(char, how) -- how: nil folds up, "break" bursts
@@ -485,11 +485,11 @@ local function putAway(char, how) -- how: nil folds up, "break" bursts
 	if not S or S.over then return end
 	shields[char], S.over = nil, true
 	if S.pose then S.pose.stop() end
-	if inEyes(char) then S.half.p:Destroy() S.ram.p:Destroy() return end
+	if inEyes(char) then V.drop(S.half) V.drop(S.ram) return end
 	local at = S.at or (rootOf(char) and rootOf(char).CFrame) or C(0, -400, 0)
 	local size = 5.2 * scaleOf(char)
 	if how == "break" then
-		S.half.p:Destroy()
+		V.drop(S.half)
 		chips(at.Position, S.look, 12, 30, 1.1, at.LookVector * -8)
 	end
 	local v, pos, turn = at.LookVector * -10 + UP * 24, at.Position, at.Rotation * A(0, pi, 0)
@@ -504,7 +504,7 @@ local function putAway(char, how) -- how: nil folds up, "break" bursts
 			V.put(S.half, C(pos) * turn * A(0, -pi / 2, 0), V3(size * 0.8, size * 1.14, size) * s)
 			V.put(S.ram, C(pos) * turn, V3(size, size * 1.14, size * 0.8) * s)
 		end
-	end, function() S.half.p:Destroy() S.ram.p:Destroy() end)
+	end, function() V.drop(S.half) V.drop(S.ram) end)
 end
 function M.brace(char, shadow)
 	if not char or not rootOf(char) or not fresh(char, "brace") then return end
@@ -760,7 +760,7 @@ function M.roll(id, o)
 			dust(R.pos - UP * half, look, 2, o.size * 0.55, 6)
 		end
 	end, function()
-		if N then killNut(N) else q.p:Destroy() end
+		if N then killNut(N) else V.drop(q) end
 		rolling[id] = nil
 	end)
 	if N then sound("roll", o.at, 0.5, 1.1, o.time) end
@@ -838,7 +838,7 @@ function M.stun(model, time) -- little kernels circle around the head
 			V.put(q, C(top + V3(cos(a) * 1.7, sin(t * 7 + i) * 0.18, sin(a) * 1.7)) * A(t * 5, a, 0), s)
 		end
 	end, function()
-		for _, q in ipairs(W) do q.p:Destroy() end
+		for _, q in ipairs(W) do V.drop(q) end
 		if pose then pose.stop() end
 	end)
 end
@@ -876,7 +876,7 @@ function M.slide(at, n, spots, color, gold)
 				end
 				V.put(q, C(s.at + UP * (s.size * 0.3 + math.abs(sin(e * 9)) * exp(-e * 7) * 1.6 - FX.smooth((e - 0.6) / 0.5) * s.size)) * turn * A(5 + min(e, 0.4) * 2, 3, 0), s.size)
 			end
-		end, function() q.p:Destroy() if not land then d.kill() end end)
+		end, function() V.drop(q) if not land then d.kill() end end)
 	end
 end
 return M

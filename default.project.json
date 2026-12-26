@@ -29,6 +29,15 @@
         },
         "DevFinish": {
           "$className": "RemoteEvent"
+        },
+        "LevelUp": {
+          "$className": "RemoteEvent"
+        },
+        "Upgrade": {
+          "$className": "RemoteFunction"
+        },
+        "Pip": {
+          "$className": "RemoteEvent"
         }
       },
       "Abilities": {
@@ -282,7 +291,16 @@
       },
       "GardenRemotes": {
         "$className": "Folder",
+        "Away": {
+          "$className": "RemoteEvent"
+        },
         "ClaimGarden": {
+          "$className": "RemoteEvent"
+        },
+        "ExpandGarden": {
+          "$className": "RemoteEvent"
+        },
+        "GardenOpened": {
           "$className": "RemoteEvent"
         },
         "GardenSync": {
@@ -300,6 +318,27 @@
         "WaterPlant": {
           "$className": "RemoteEvent"
         }
+      },
+      "TopRemotes": {
+        "$className": "Folder",
+        "Sync": {
+          "$className": "RemoteEvent"
+        }
+      },
+      "WeaponRemotes": {
+        "$className": "Folder",
+        "Get": {
+          "$className": "RemoteFunction"
+        },
+        "Pick": {
+          "$className": "RemoteFunction"
+        },
+        "Hatch": {
+          "$className": "RemoteFunction"
+        },
+        "Egg": {
+          "$className": "RemoteEvent"
+        }
       }
     },
     "StarterPlayer": {
@@ -311,6 +350,9 @@
       }
     },
     "StarterGui": {
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      },
       "NatureHUD": {
         "WindowManager": {
           "$path": "src/gui/NatureHUD/WindowManager.client.luau"

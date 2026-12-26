@@ -4,6 +4,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("CocoRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local CoconutShield, CoconutFX = Abilities:WaitForChild("CoconutShield"), Abilities:WaitForChild("CoconutFX")
 local RESERVE = 100000
@@ -19,13 +20,13 @@ local function finish(player, S)
 	if hum.Parent and hum.Health > 0 then
 		S.char:SetAttribute("HealthResetAt", tick()) -- taking the reserve back is not damage (CombatCoreHandler, CombatGrowthTracker)
 		hum.MaxHealth = S.max
-		hum.Health = math.min(S.health, S.max)
+		hum.Health = math.min(S.health + (S.hit and 8 * Up.lv(player, "coconut_shield", 3) or 0), S.max) -- upgraded: the swallowed hit heals
 	end
 end
 
 CoconutShield.OnServerEvent:Connect(function(player)
 	local now = tick()
-	if now - (lastUsed[player] or 0) < Rules.SHIELD_COOLDOWN - 0.3 or active[player] then return end
+	if now - (lastUsed[player] or 0) < Rules.SHIELD_COOLDOWN * Up.cd(player, "coconut_shield") - 0.3 or active[player] then return end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or char:GetAttribute("FlytrapForm") or char:GetAttribute("SunForm") or char:GetAttribute("CannonForm") then return end -- these change the health as well
@@ -50,8 +51,9 @@ CoconutShield.OnServerEvent:Connect(function(player)
 			task.delay(Rules.SHIELD_TICK, finish, player, S)
 		end
 	end)
-	CoconutFX:FireAllClients("shield", char, Rules.SHIELD_TIME)
-	task.delay(Rules.SHIELD_TIME, function()
+	local long = Rules.SHIELD_TIME * Up.dmg(player, "coconut_shield")
+	CoconutFX:FireAllClients("shield", char, long)
+	task.delay(long, function()
 		if active[player] == S and not S.hit then
 			CoconutFX:FireAllClients("shieldOver", char)
 			finish(player, S)

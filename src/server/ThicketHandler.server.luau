@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local VineThicket = Abilities:WaitForChild("VineThicket")
@@ -69,7 +70,7 @@ end
 
 VineThicket.OnServerEvent:Connect(function(caster)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "vine_thicket") - 0.1 then return end
 
 	local char = caster.Character
 	if not char then return end
@@ -82,7 +83,8 @@ VineThicket.OnServerEvent:Connect(function(caster)
 	local baseY = groundY(center, {char})
 
 	-- the leap, the slam and the vines are drawn on every player's screen (VineMoves)
-	VineFX:FireAllClients("thicket", char, { center = Vector3.new(center.X, baseY, center.Z), start = workspace:GetServerTimeNow(), skin = require(game:GetService("ReplicatedStorage"):WaitForChild("PlantSkins")).of(char, "Vine Plant") })
+	local hold, slow = DURATION * Up.dmg(caster, "vine_thicket"), 2 * Up.sp(caster, "vine_thicket")
+	VineFX:FireAllClients("thicket", char, { hold = hold, center = Vector3.new(center.X, baseY, center.Z), start = workspace:GetServerTimeNow(), skin = require(game:GetService("ReplicatedStorage"):WaitForChild("PlantSkins")).of(char, "Vine Plant") })
 
 	-- zone effect: weigh down every enemy inside
 	local affected = {} -- [model] = {hum, origWS, origJP, origJH}
@@ -108,7 +110,7 @@ VineThicket.OnServerEvent:Connect(function(caster)
 
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if tick() - startTime > DURATION then
+		if tick() - startTime > hold then
 			conn:Disconnect()
 			for model in pairs(affected) do release(model) end
 			return
@@ -144,7 +146,7 @@ VineThicket.OnServerEvent:Connect(function(caster)
 				model:SetAttribute("ThicketOrigWS", baseWS)
 
 				if not isRooted then
-					mHum.WalkSpeed = baseWS / 2 -- cut in half
+					mHum.WalkSpeed = baseWS / slow -- cut in half, or more
 				end
 				mHum.JumpPower = WEIGHED_JUMPPOWER
 				mHum.JumpHeight = WEIGHED_JUMPHEIGHT

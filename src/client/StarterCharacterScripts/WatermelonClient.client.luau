@@ -1,6 +1,6 @@
 -- WatermelonClient: the key for Watermelon Slam, and the fall itself: only in the air, 0.15 s to swing the melon, then straight down.
 -- The rules are in WatermelonHandler, the look in MelonMoves.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MelonRules"))
@@ -12,15 +12,19 @@ local char = script.Parent
 local root, hum = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Humanoid")
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local WIND_UP, SPEED, LONGEST = 0.15, 400, 4
-local lastUsed, busy = -Rules.SLAM_COOLDOWN, false
+local COOLDOWN = Rules.SLAM_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("watermelon_slam")):Connect(Up.live(myself, "watermelon_slam", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed, busy = -COOLDOWN, false
 local function myKey()
 	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "watermelon_slam" then return KEYS[s] end end
 	return nil
 end
-RunService.Heartbeat:Connect(function()
-	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns.watermelon_slam = { lastUsed = lastUsed, cd = Rules.SLAM_COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns.watermelon_slam = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 
 local function slam()
 	busy = true
@@ -54,7 +58,7 @@ local function slam()
 	Hit:FireServer(drop, ground)
 end
 UIS.InputBegan:Connect(function(input, processed)
-	if processed or busy or input.KeyCode ~= myKey() or tick() - lastUsed < Rules.SLAM_COOLDOWN then return end
+	if processed or busy or input.KeyCode ~= myKey() or tick() - lastUsed < COOLDOWN then return end
 	if hum.Health <= 0 or root.Anchored or root:FindFirstChild("SwallowWeld") or root:FindFirstChild("MelonVelocity") then return end
 	for _, a in ipairs({ "FlytrapForm", "SunForm", "CannonForm", "CombatStunned", "WalnutStunned", "VineRooted", "RubyRooted" }) do if char:GetAttribute(a) then return end end
 	local state = hum:GetState()

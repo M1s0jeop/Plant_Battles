@@ -9,7 +9,9 @@ local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("NutRules"))
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local Combat = require(script.Parent:WaitForChild("MelonCombat"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local MapBreaker = require(script.Parent:WaitForChild("MapBreaker"))
+local function hurt(e, owner, amount) return Combat.hurt(e, owner, amount * Up.dmg(owner, "walnut_ram")) end
 local Abilities = RS:WaitForChild("Abilities")
 local WalnutRam, NutFX = Abilities:WaitForChild("WalnutRam"), Abilities:WaitForChild("NutFX")
 local RAM, BOWL, CHUNK, SLIDE = Rules.RAM, Rules.BOWL, Rules.CHUNK, Rules.SLIDE
@@ -114,7 +116,7 @@ local function roll(o)
 				if not hit[m] and (not o.taken or (o.taken[m] or 0) < CHUNK.each) and math.min(toLine(e.root.Position, pos, to), toLine(e.root.Position - UP * 1.5, pos, to)) <= o.reach then
 					hit[m] = true
 					if o.taken then o.taken[m] = (o.taken[m] or 0) + 1 end
-					if Combat.hurt(e, o.owner, o.damage) then
+					if hurt(e, o.owner, o.damage) then
 						throw(e, (dir + UP * 0.45).Unit * 32 + UP * 18)
 						NutFX:FireAllClients("struck", m, o.what, o.gold, o.shadow)
 					end
@@ -123,7 +125,7 @@ local function roll(o)
 			gone += step
 			if stop then
 				local nut = nutOf(stop.Instance)
-				if nut and nut.PrimaryPart and nut:FindFirstChildOfClass("Humanoid") then Combat.hurt({ model = nut, root = nut.PrimaryPart, hum = nut:FindFirstChildOfClass("Humanoid") }, o.owner, o.damage) end
+				if nut and nut.PrimaryPart and nut:FindFirstChildOfClass("Humanoid") then hurt({ model = nut, root = nut.PrimaryPart, hum = nut:FindFirstChildOfClass("Humanoid") }, o.owner, o.damage) end
 				if through > 0 and Rules.kind(stop.Instance) then -- a big nut knocks a tree over like a pin
 					through -= 1
 					local what = MapBreaker.smash(stop.Instance)
@@ -146,7 +148,7 @@ local function roll(o)
 		if blast then
 			for _, e in ipairs(Combat.targets(o.owner, o.char)) do
 				local d = e.root.Position - pos
-				if (d * FLAT).Magnitude <= BOWL.blastRadius and math.abs(d.Y) <= 10 then Combat.hurt(e, o.owner, blast) end
+				if (d * FLAT).Magnitude <= BOWL.blastRadius and math.abs(d.Y) <= 10 then hurt(e, o.owner, blast) end
 			end
 		end
 	end)
@@ -176,7 +178,7 @@ local function rockslide(owner, char, hit, power, gold) -- from the cliff he has
 				local d = e.root.Position - at
 				if (d * FLAT).Magnitude <= SLIDE.radius and d.Y > -4 and d.Y < 12 and (taken[e.model] or 0) < SLIDE.each then
 					taken[e.model] = (taken[e.model] or 0) + 1
-					Combat.hurt(e, owner, SLIDE.damage * power)
+					hurt(e, owner, SLIDE.damage * power)
 				end
 			end
 		end)
@@ -232,9 +234,9 @@ local function rush(player, st, aim, alpha)
 	alpha = math.clamp(type(alpha) == "number" and alpha == alpha and alpha or 0, 0, Rules.charge(os.clock() - st.braced + 0.25, giant))
 	local wide = giant and 1.35 or 1
 	local dir = flat(aim, flat(root.CFrame.LookVector))
-	local S = { dist = Rules.mix(RAM.dist, alpha), speed = Rules.mix(RAM.speed, alpha), broken = 0, hits = 0, taken = {} }
+	local S = { dist = Rules.mix(RAM.dist, alpha) * Up.sp(player, "walnut_ram"), speed = Rules.mix(RAM.speed, alpha), broken = 0, hits = 0, taken = {} }
 	st.rush = S
-	st.ready = os.clock() + RAM.cooldown
+	st.ready = os.clock() + RAM.cooldown * Up.cd(player, "walnut_ram")
 	S.stopFrom, S.start = os.clock() + 0.15, os.clock()
 	local wallName = "WalnutWall_" .. player.Name
 	WalnutRam:FireClient(player, "RushStart", dir, S.speed, S.dist, giant)
@@ -264,7 +266,7 @@ local function rush(player, st, aim, alpha)
 			if nut then -- somebody else's wall
 				for _, m in ipairs(nut.Parent:GetChildren()) do
 					local h = m:FindFirstChildOfClass("Humanoid")
-					if h and h.Health > 0 and m.PrimaryPart then Combat.hurt({ model = m, root = m.PrimaryPart, hum = h }, player, RAM.siege * power()) end
+					if h and h.Health > 0 and m.PrimaryPart then hurt({ model = m, root = m.PrimaryPart, hum = h }, player, RAM.siege * power()) end
 				end
 			elseif Rules.cliff(hit.Instance) then rockslide(player, char, hit, power(), giant) end
 			local got = {}
@@ -273,7 +275,7 @@ local function rush(player, st, aim, alpha)
 					local d = e.root.Position - at
 					if not got[e.model] and e.model.Parent and (list == carried or ((d * FLAT).Magnitude <= RAM.slamRadius and math.abs(d.Y) <= 12)) then
 						got[e.model] = true
-						if Combat.hurt(e, player, RAM.slam * power()) then
+						if hurt(e, player, RAM.slam * power()) then
 							stun(e, RAM.stun)
 							if not seen[e.model] then S.hits += 1 end
 						end
@@ -284,7 +286,7 @@ local function rush(player, st, aim, alpha)
 		elseif S.stopped then
 			for _, e in ipairs(targets) do
 				local d = e.root.Position - at
-				if (d * FLAT).Magnitude <= RAM.stopRadius * wide and math.abs(d.Y) <= 10 and Combat.hurt(e, player, RAM.stop + RAM.stopMore * S.broken) then
+				if (d * FLAT).Magnitude <= RAM.stopRadius * wide and math.abs(d.Y) <= 10 and hurt(e, player, RAM.stop + RAM.stopMore * S.broken) then
 					throw(e, dir * 18 + UP * (20 + 4 * S.broken))
 					if not seen[e.model] then S.hits += 1 end
 				end
@@ -364,7 +366,7 @@ local function rush(player, st, aim, alpha)
 			if not seen[e.model] and math.abs(e.root.Position.Y - at.Y) <= RAM.high and toLine(e.root.Position, from + dir * 1.5, front) <= RAM.plow * wide then
 				seen[e.model] = true
 				S.hits += 1
-				if Combat.hurt(e, player, Rules.mix(RAM.damage, alpha) * power()) then
+				if hurt(e, player, Rules.mix(RAM.damage, alpha) * power()) then
 					NutFX:FireAllClients("struck", e.model, "ram", giant)
 					if not (e.root.Anchored or e.model:GetAttribute("IsBoss") or e.model:GetAttribute("VineRooted") or e.model:GetAttribute("RubyRooted")) then carried[#carried + 1] = e end
 				end
@@ -438,7 +440,7 @@ _G.WalnutRamAPI = {
 		NutFX:FireAllClients("slam", body, root.Position, dir, "stop", 0, false, true, true)
 		for _, e in ipairs(Combat.targets(owner, char)) do
 			local d = e.root.Position - root.Position
-			if (d * FLAT).Magnitude <= RAM.shadowRadius and math.abs(d.Y) <= 10 and Combat.hurt(e, owner, RAM.shadowDamage) then throw(e, dir * 20 + UP * 16) end
+			if (d * FLAT).Magnitude <= RAM.shadowRadius and math.abs(d.Y) <= 10 and hurt(e, owner, RAM.shadowDamage) then throw(e, dir * 20 + UP * 16) end
 		end
 	end,
 }

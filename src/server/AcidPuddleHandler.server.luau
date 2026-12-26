@@ -7,6 +7,7 @@ local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling k
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local AcidSpit = Abilities:WaitForChild("AcidSpit")
 local TrapFX = Abilities:WaitForChild("TrapFX")
@@ -33,6 +34,7 @@ local count = 0
 local function pour(o)
 	count += 1
 	local center, id = o.center, count
+	local power, long = Up.dmg(o.owner, "acid_puddle"), DURATION * Up.sp(o.owner, "acid_puddle")
 	local flight = math.clamp((center - o.from).Magnitude / FLY_SPEED, FLY_MIN, FLY_MAX)
 	TrapFX:FireAllClients("spew", o.thrower, center, flight, id, { shadow = o.shadow, owner = o.char })
 	local P = { id = id, landed = tick() + flight }
@@ -80,7 +82,7 @@ local function pour(o)
 			was = at
 			return
 		end
-		if now >= P.landed + DURATION - SNAP_WARN then P.arm() end
+		if now >= P.landed + long - SNAP_WARN then P.arm() end
 		local inside = within()
 		if P.snapAt and now >= P.snapAt then
 			conn:Disconnect()
@@ -89,7 +91,7 @@ local function pour(o)
 			for _, e in ipairs(inside) do
 				local a = affected[e.hum]
 				stamp(e.model)
-				e.hum:TakeDamage((SNAP_DAMAGE + SNAP_MORE * math.min(1, (a and a.time or 0) / SNAP_FULL)) * (o.snap or 1))
+				e.hum:TakeDamage((SNAP_DAMAGE + SNAP_MORE * math.min(1, (a and a.time or 0) / SNAP_FULL)) * (o.snap or 1) * power)
 				local d = (center - e.root.Position) * Vector3.new(1, 0, 1)
 				local api = _G.CombatCoreAPI
 				if api and api.launch and e.hum.Health > 0 and d.Magnitude > 2 then api.launch(e, d.Unit, 3, e.root.Position.Y, math.min(22, d.Magnitude * 2.1)) end -- the lobes sweep them together
@@ -114,13 +116,13 @@ local function pour(o)
 			if hit then
 				stamp(e.model)
 				if o.armor and e.model.Name:find("Walnut") then
-					hum:TakeDamage(SHIELD_SHRED)
+					hum:TakeDamage(SHIELD_SHRED * power)
 				elseif o.armor then
-					local pierce = TICK_DAMAGE * PIERCE_FRAC
-					hum:TakeDamage(TICK_DAMAGE - pierce)
+					local pierce = TICK_DAMAGE * power * PIERCE_FRAC
+					hum:TakeDamage(TICK_DAMAGE * power - pierce)
 					hum.Health = math.max(0, hum.Health - pierce)
 				else
-					hum:TakeDamage(TICK_DAMAGE)
+					hum:TakeDamage(TICK_DAMAGE * power)
 				end
 			end
 		end
@@ -136,7 +138,7 @@ AcidSpit.OnServerEvent:Connect(function(caster, targetPos)
 		if now >= P.landed + SNAP_EARLIEST then P.arm() end
 		return
 	end
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "acid_puddle") - 0.1 then return end
 	if typeof(targetPos) ~= "Vector3" or targetPos ~= targetPos then return end
 	local char = caster.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")

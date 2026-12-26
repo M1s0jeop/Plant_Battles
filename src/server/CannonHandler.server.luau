@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("CocoRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local CoconutFX = Abilities:WaitForChild("CoconutFX")
 local UP, FLAT = Vector3.new(0, 1, 0), Vector3.new(1, 0, 1)
@@ -19,15 +20,16 @@ local function tell(...) CoconutFX:FireAllClients(...) end
 local function blast(at, caster, char, o)
 	local bull = false
 	local api = _G.CombatCoreAPI
+	local power, wide = Up.dmg(caster, "coconut_cannon"), o.radius * Up.sp(caster, "coconut_cannon")
 	for _, e in ipairs(CombatTargets.getAll(char)) do
 		local d = e.root.Position - at
 		local boss = e.model:GetAttribute("IsBoss") and 3 or 0
-		if d.Magnitude <= o.radius + boss and e.model:GetAttribute("Owner") ~= caster.UserId then
+		if d.Magnitude <= wide + boss and e.model:GetAttribute("Owner") ~= caster.UserId then
 			local flat = d * FLAT
 			local center = o.bull and flat.Magnitude <= o.bull + boss
 			e.model:SetAttribute("LastHitByUserId", caster.UserId)
 			e.model:SetAttribute("LastHitAt", tick())
-			e.hum:TakeDamage(center and o.bullDamage or o.damage)
+			e.hum:TakeDamage((center and o.bullDamage or o.damage) * power)
 			if center and not e.model:GetAttribute("NoCredit") then bull = true end
 			if api and e.hum.Health > 0 and not e.root.Anchored then
 				api.launch(e, flat.Magnitude > 0.1 and flat.Unit or Vector3.zero, center and o.bullHeight or o.height, e.root.Position.Y, center and 2 or Rules.DRIFT)
@@ -65,7 +67,7 @@ end
 local function finish(player, S, how)
 	if sessions[player] ~= S then return end
 	sessions[player] = nil
-	readyAt[player] = os.clock() + Rules.COOLDOWN
+	readyAt[player] = os.clock() + Rules.COOLDOWN * Up.cd(player, "coconut_cannon")
 	local char, hum, root = S.char, S.hum, S.root
 	if char.Parent then
 		for _, a in ipairs({ "CannonForm", "CannonAim", "CannonAmmo" }) do char:SetAttribute(a, nil) end

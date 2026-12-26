@@ -99,9 +99,9 @@ local function palm(look, size, nuts)
 	end
 	function P.kill()
 		P.trunk:kill()
-		for _, f in ipairs(P.fronds) do f.q.p:Destroy() end
-		for _, q in ipairs(P.nuts) do q.p:Destroy() end
-		if P.star then P.star.p:Destroy() end
+		for _, f in ipairs(P.fronds) do V.drop(f.q) end
+		for _, q in ipairs(P.nuts) do V.drop(q) end
+		if P.star then V.drop(P.star) end
 	end
 	return P
 end
@@ -175,9 +175,9 @@ function M.wear(char, secs, look, from)
 		local calm = char.Parent and not W.over
 		for _, g in ipairs(set) do
 			g.cuff:kill()
-			for _, q in ipairs(g.leaves) do q.p:Destroy() end
+			for _, q in ipairs(g.leaves) do V.drop(q) end
 			local at = g.shell.p.Position
-			g.shell.p:Destroy()
+			V.drop(g.shell)
 			if calm then -- used up: they burst
 				fling({ "ccChip", look }, look.shell, at, 5, { size = 0.5, power = 16, life = 0.75 })
 				fling({ "ccDrop", look }, look.milk, at, 3, { size = 0.4, power = 13, life = 0.5 })
@@ -210,7 +210,7 @@ function M.cast(char, o)
 	local broke, crown
 	local function smash(at, frame, size)
 		broke = true
-		for _, q in ipairs(nut) do q.p:Destroy() end
+		for _, q in ipairs(nut) do V.drop(q) end
 		M.wear(char, (o.secs or 5) + 0.02, look, { frame * A(0, 0, pi / 2), frame * A(0, 0, -pi / 2) })
 		FX.sound("nutcrack", root, 0.9, 1.1, 0.7)
 		FX.sound("knock", root, 1, 0.8)
@@ -253,7 +253,7 @@ function M.cast(char, o)
 		if t >= M.SMASH then smash(at, frame, z) end
 	end, function()
 		P.kill()
-		if not broke then for _, q in ipairs(nut) do q.p:Destroy() end end
+		if not broke then for _, q in ipairs(nut) do V.drop(q) end end
 	end)
 end
 

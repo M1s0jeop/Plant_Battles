@@ -46,8 +46,8 @@ Bloom.AREAS = {
 	{ "HEARTBLOOM ISLAND", "Hold it when the flower opens", rgb(255, 150, 176), 0, -55, 50 },
 	{ "FORGE TERRACE", "Malakor's gate", rgb(255, 150, 66), 0, -268, 72 },
 	{ "COLOSSUS PIT", "Something huge sleeps here", rgb(150, 220, 255), 234, -222, 36 },
-	{ "WHISPERING WOODS", "Wolves and raptors", rgb(206, 150, 255), -205, -160, 125 },
-	{ "FROST GLADE", "Frozen spring of the river", rgb(170, 226, 255), 205, -170, 118 },
+	{ "WHISPERING WOODS", "Shy violets and barkhounds", rgb(206, 150, 255), -205, -160, 125 },
+	{ "FROST GLADE", "Mind the pengourds", rgb(170, 226, 255), 205, -170, 118 },
 	{ "SUNSTONE DUNES", "Raptors and krugs", rgb(255, 206, 104), 220, 60, 122 },
 	{ "GREEN MIRE", "Floods first when it rains", rgb(100, 230, 160), -205, 74, 112 },
 }

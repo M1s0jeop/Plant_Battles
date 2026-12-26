@@ -9,13 +9,14 @@ local RS = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Bloom = require(RS:WaitForChild("Bloom"))
+local Weapons = require(RS:WaitForChild("WeaponRules"))
 local map = workspace:WaitForChild("Map")
 local world = map:WaitForChild("WorldGeometry")
 
 -- meshes the clients and the rivals need while playing
 local assets = Instance.new("Folder")
 assets.Name = "BasinAssets"
-for _, n in ipairs({ "pollen", "zoneRing", "crownLeaves", "crownFlowers", "wings", "sproutHead", "sproutPetals", "sproutBody", "crystal", "mushStem", "mushCap", "mushSpots", "bee" }) do
+for _, n in ipairs({ "pollen", "zoneRing", "crownLeaves", "crownFlowers", "wings", "sproutHead", "sproutPetals", "sproutBody", "crystal", "mushStem", "mushCap", "mushSpots", "bee", "plum", "needle" }) do
 	ServerStorage.BasinKit.Protos[n]:Clone().Parent = assets
 end
 assets.Parent = RS
@@ -72,26 +73,27 @@ end
 local function waterLevel() return map:GetAttribute("WaterLevel") or 19.5 end
 
 local orbId = 0
-local function dropOrb(from, at, amount, life)
+local function dropOrb(from, at, amount, life, nectar) -- nectar: a drop of nectar instead of pollen, only for players
 	orbId += 1
-	local p = assets.pollen:Clone()
+	local p = (nectar and RS.AbilityAssets.ccDrop or assets.pollen):Clone()
 	p.Name = "Orb" .. orbId
-	p.Size *= 1.25 + math.min(amount, 12) * 0.12
-	p.Color = amount >= 5 and Color3.fromRGB(255, 120, 170) or Color3.fromRGB(255, 196, 40)
+	p.Size *= nectar and 2.3 or 1.25 + math.min(amount, 12) * 0.12
+	p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery = true, false, false, false
+	p.Color = nectar and Color3.fromRGB(240, 104, 0) or amount >= 5 and Color3.fromRGB(255, 120, 170) or Color3.fromRGB(255, 196, 40)
 	p.Material = Enum.Material.Neon
 	p.CastShadow = false
 	p:SetAttribute("From", from)
 	p:SetAttribute("Amount", amount)
 	p.CFrame = CFrame.new(at)
 	p.Parent = orbFolder
-	orbs[p] = { pos = at, amount = amount, born = os.clock(), dies = os.clock() + (life or 45) }
+	orbs[p] = { pos = at, amount = amount, born = os.clock(), dies = os.clock() + (life or 45), nectar = nectar }
 	return p
 end
 
 -- burst `total` pollen out of a point
-local function burst(from, total, spread)
+local function burst(from, total, spread, nectar)
 	if total <= 0 then return end
-	local each = total > 80 and 8 or total > 36 and 5 or total > 14 and 3 or total > 5 and 2 or 1
+	local each = nectar and 5 or total > 80 and 8 or total > 36 and 5 or total > 14 and 3 or total > 5 and 2 or 1
 	local n = math.min(math.ceil(total / each), 24)
 	each = total / n
 	local left = total
@@ -103,7 +105,7 @@ local function burst(from, total, spread)
 		local x, z = from.X + math.cos(a) * r, from.Z + math.sin(a) * r
 		local y = ground(x, z, from.Y + 14) or from.Y - 3
 		if y > from.Y + 6 then x, z, y = from.X, from.Z, from.Y - 3 end -- would land up on a cliff
-		if amount > 0 then dropOrb(from, Vector3.new(x, math.max(y, waterLevel()) + 1.7, z), amount) end
+		if amount > 0 then dropOrb(from, Vector3.new(x, math.max(y, waterLevel()) + 1.7, z), amount, nil, nectar) end
 	end
 end
 
@@ -114,6 +116,7 @@ local function give(f, n, why)
 	local after = Bloom.stage(pollenOf(f))
 	if f:IsA("Player") then
 		BloomEvent:FireClient(f, "Got", n, why, after > before and after or nil)
+		if _G.TopAdd then _G.TopAdd(f, "pollen", n) end -- leaderboard
 		if _G.QuestEvent then
 			_G.QuestEvent(f, "pollen", n)
 			_G.QuestEvent(f, "carry", pollenOf(f))
@@ -165,6 +168,7 @@ local function died(victim, pos)
 	give(killer, base, wanted and "Bounty" or "Kill")
 	if killer:IsA("Player") and _G.QuestEvent and (fresh or not victim:IsA("Player")) then -- the same friend only counts once a minute
 		_G.QuestEvent(killer, "rival")
+		if _G.TopAdd then _G.TopAdd(killer, "kills", 1) end
 		if wanted then _G.QuestEvent(killer, "wanted") end
 	end
 	BloomEvent:FireAllClients("Kill", nameOf(killer), idOf(killer), nameOf(victim), idOf(victim), carried, wanted)
@@ -214,6 +218,8 @@ local function bank(plr, at)
 		rarity = r < tier.odds.Legendary and "Legendary" or r < tier.odds.Legendary + tier.odds.Rare and "Rare" or "Common"
 		_G.AddPack(plr, rarity, 1)
 	end
+	local egg = Weapons.fromHive(n) -- the bees have found one
+	if egg and _G.AddEgg then _G.AddEgg(plr, egg, at) end
 	BloomEvent:FireAllClients("Banked", plr.DisplayName, plr.UserId, n, nectar, rarity, at)
 	if _G.QuestEvent then _G.QuestEvent(plr, "pour", 1, { pollen = n }) end
 end
@@ -328,11 +334,11 @@ task.spawn(function()
 			elseif now - o.born > 0.45 then
 				for _, e in ipairs(list) do
 					local d = e.root.Position - o.pos
-					if d.X * d.X + d.Z * d.Z < 42 and math.abs(d.Y) < 9 then
+					if d.X * d.X + d.Z * d.Z < 42 and math.abs(d.Y) < 9 and (not o.nectar or e.f:IsA("Player")) then
 						orbs[p] = nil
-						BloomEvent:FireAllClients("Pick", o.pos, e.root.Parent, o.amount)
+						BloomEvent:FireAllClients("Pick", o.pos, e.root.Parent, o.amount, o.nectar)
 						p:Destroy()
-						give(e.f, o.amount)
+						if o.nectar then if _G.AddNectar then _G.AddNectar(e.f, o.amount, "drop", o.pos) end else give(e.f, o.amount) end
 						break
 					end
 				end
@@ -392,6 +398,7 @@ task.spawn(function()
 		state:SetAttribute("Heart", name)
 	end
 	task.wait(75)
+	local round = 0
 	while true do
 		phase("Opening", 15)
 		BloomEvent:FireAllClients("HeartOpening")
@@ -420,12 +427,16 @@ task.spawn(function()
 		phase("Closed", 135)
 		burst(H + Vector3.new(0, 8, 0), 26, 26)
 		BloomEvent:FireAllClients("HeartClosed")
+		round += 1
+		local sky = Weapons.World.sky
+		if round % sky.rounds == 1 % sky.rounds then task.delay(sky.wait, function() if _G.SkyEgg then _G.SkyEgg() end end) end -- EggDrops
 		task.wait(135)
 	end
 end)
 
 _G.Bloom = { bots = bots, hives = hives, ground = ground, died = died, watch = watch, give = give, burst = burst, dropOrb = dropOrb, orbs = orbs, state = state, fighters = fighters, rootOf = rootOf, pollenOf = pollenOf, setPollen = setPollen, event = BloomEvent, waterLevel = waterLevel }
 -- mobs and bosses
+_G.DropNectar = function(pos, amount) burst(pos + Vector3.new(0, 2, 0), amount, 11, true) end
 _G.DropPollen = function(pos, amount) burst(pos + Vector3.new(0, 2, 0), amount, amount > 20 and 14 or 5) end
 
 print("BloomService loaded")

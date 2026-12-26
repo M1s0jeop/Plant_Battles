@@ -9,6 +9,7 @@ local Debris = game:GetService("Debris")
 
 local Bloom = require(RS:WaitForChild("Bloom"))
 local UI = require(RS:WaitForChild("PlantUIKit"))
+local Perf = require(RS:WaitForChild("Perf"))
 local rgb, V3 = Color3.fromRGB, Vector3.new
 local player = Players.LocalPlayer
 local Remotes = RS:WaitForChild("Abilities")
@@ -33,6 +34,7 @@ local function ball(size, color, pos, neon)
 end
 local function tween(p, t, props, style, dir) TweenService:Create(p, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props):Play() Debris:AddItem(p, t + 0.05) end
 local function puff(pos, color, n, reach, size)
+	n = Perf.n(n)
 	for i = 1, n do
 		local a = i / n * math.pi * 2
 		local b = ball(size or 1.5, i % 2 == 0 and color or color:Lerp(rgb(255, 255, 255), 0.45), pos)
@@ -56,7 +58,17 @@ local function me()
 	if hum and hum.Health > 0 then return root, hum, char end
 end
 
-_G.BloomFX = { folder = fx, ghost = ghost, ball = ball, tween = tween, puff = puff, ring = ring, me = me } -- shared with CritterClient and HiveClient
+-- how often something has to move: 1 every frame, 2 every other frame ... 0 not at all. Far away and behind you nobody sees the difference
+local eyeAt, eyeLook = Vector3.zero, V3(0, 0, -1) -- the camera, read once in every frame
+local function pace(at, near, reach)
+	local d = at - eyeAt
+	local m = d.Magnitude
+	if m > reach * Perf.far then return 0 end
+	if m > 35 and d:Dot(eyeLook) < m * 0.2 then return 4 end
+	return m > near * Perf.far and 2 or 1
+end
+
+_G.BloomFX = { pace = pace, folder = fx, ghost = ghost, ball = ball, tween = tween, puff = puff, ring = ring, me = me } -- shared with CritterClient and HiveClient
 
 ------------------------------------------------------------ pollen on the ground
 local orbs = {}
@@ -210,22 +222,30 @@ end)
 
 ------------------------------------------------------------ rivals: hop, slap, throw, slam
 local swing = {}
+local limbs, turnNo = setmetatable({}, { __mode = "k" }), 0 -- the joints of every rival
 RunService.PreSimulation:Connect(function()
 	local t = os.clock()
+	turnNo += 1
 	for m in pairs(rivals) do
-		local root = m:FindFirstChild("HumanoidRootPart")
-		local body = m:FindFirstChild("Body")
-		local waist, neck = root and root:FindFirstChild("Waist"), body and body:FindFirstChild("Neck")
-		if waist and neck then
+		local L = limbs[m]
+		if not L or not L.waist.Parent or not L.neck.Parent or not L.feet[1] or not L.feet[-1] then
+			local root = m:FindFirstChild("HumanoidRootPart")
+			local body = m:FindFirstChild("Body")
+			local waist, neck = root and root:FindFirstChild("Waist"), body and body:FindFirstChild("Neck")
+			L = waist and neck and { root = root, waist = waist, neck = neck, id = m:GetAttribute("RivalId") or 0, feet = { [1] = root:FindFirstChild("FootL"), [-1] = root:FindFirstChild("FootR") } } or nil
+			limbs[m] = L
+		end
+		local every = L and pace(L.root.Position, 110, 260) or 0
+		if every > 0 and turnNo % every == 0 then
+			local root, waist, neck = L.root, L.waist, L.neck
 			local v = root.AssemblyLinearVelocity
 			local moving = V3(v.X, 0, v.Z).Magnitude > 2
-			local s = math.sin(t * 12 + (m:GetAttribute("RivalId") or 0))
+			local s = math.sin(t * 12 + L.id)
 			local hit = math.max(0, 1 - (t - (swing[m] or -9)) * 3.2)
 			waist.Transform = CFrame.new(0, moving and math.abs(s) * 0.45 or math.sin(t * 2.4) * 0.05, -hit * 0.9) * CFrame.Angles(-hit * 0.85, 0, moving and s * 0.2 or 0)
 			neck.Transform = CFrame.Angles(hit * 0.5 + (moving and 0.1 or 0), 0, moving and -s * 0.16 or math.sin(t * 1.7) * 0.06)
-			for side, name in pairs({ [1] = "FootL", [-1] = "FootR" }) do
-				local foot = root:FindFirstChild(name)
-				if foot then foot.Transform = moving and CFrame.new(0, math.max(0, s * side) * 0.7, -math.cos(t * 12) * side * 0.6) or CFrame.identity end
+			for side, foot in pairs(L.feet) do
+				if foot.Parent then foot.Transform = moving and CFrame.new(0, math.max(0, s * side) * 0.7, -math.cos(t * 12) * side * 0.6) or CFrame.identity end
 			end
 		end
 	end
@@ -234,21 +254,33 @@ end)
 ------------------------------------------------------------ the Heartbloom and the portal
 local heart = world:WaitForChild("Heartbloom")
 local petals, core = {}, heart:WaitForChild("Core")
-for _, p in ipairs(heart:GetChildren()) do if p.Name == "Petal" then petals[#petals + 1] = p end end
+for _, p in ipairs(heart:GetChildren()) do
+	if p.Name == "Petal" then petals[#petals + 1] = { p = p, ring = p:GetAttribute("Ring"), base = p:GetAttribute("Base"), off = CFrame.new(p:GetAttribute("Offset")), clear = 0 } end
+end
 local openness, zone = 0, nil
 local baseSheet = water:WaitForChild("WaterSheet")
 local portal = world.ForgeTerrace:FindFirstChild("Portal")
 
+local beat, waited, spun = 0, 0, 0
+local LIFT = CFrame.Angles(0.35, 0, 0)
 RunService.Heartbeat:Connect(function(dt)
 	local t = os.clock()
-	local cam = workspace.CurrentCamera.CFrame.Position
+	local eye = workspace.CurrentCamera.CFrame
+	local cam, ahead = eye.Position, eye.LookVector
+	eyeAt, eyeLook = cam, ahead
+	beat += 1
+	local list, places, n = {}, {}, 0
 	for p, o in pairs(orbs) do
-		if (o.at - cam).Magnitude < 170 then
-			local k = math.clamp((t - o.born) / 0.45, 0, 1)
-			local pos = o.from:Lerp(o.at, k) + V3(0, math.sin(k * math.pi) * 6 + math.sin(t * 2.6 + o.spin) * 0.28, 0)
-			p.CFrame = CFrame.new(pos) * CFrame.Angles(0.35, t * 2 + o.spin, 0)
+		local d = o.at - cam
+		local m = d.Magnitude
+		if m < 170 and (m < 80 or beat % 2 == 0) and (m < 25 or d:Dot(ahead) > m * 0.2 or t - o.born < 0.6) then
+			local k = math.min((t - o.born) / 0.45, 1)
+			local pos = k < 1 and o.from:Lerp(o.at, k) + V3(0, math.sin(k * math.pi) * 6, 0) or o.at
+			n += 1
+			list[n], places[n] = p, LIFT * CFrame.Angles(0, t * 2 + o.spin, 0) + pos + V3(0, math.sin(t * 2.6 + o.spin) * 0.28, 0)
 		end
 	end
+	if n > 0 then workspace:BulkMoveTo(list, places, Enum.BulkMoveMode.FireCFrameChanged) end
 	-- nothing of it in front of your own eyes in first person
 	local own = player.Character and worn[player.Character]
 	if own then
@@ -275,12 +307,19 @@ RunService.Heartbeat:Connect(function(dt)
 	openness += (want - openness) * math.min(1, dt * 1.1)
 	local mine = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	local close = mine ~= nil and (mine.Position - Bloom.HEART).Magnitude < 24 -- see-through while you fight under them
-	for i, p in ipairs(petals) do
-		local ringNo = p:GetAttribute("Ring")
-		local up = -72 - ringNo * 5 + math.sin(t * 1.3 + i) * 1.6
-		local down = ringNo == 1 and -40 or -54 -- opens like a cup, so the ring around it stays clear
-		p.LocalTransparencyModifier += ((close and 0.62 or 0) - p.LocalTransparencyModifier) * math.min(1, dt * 6)
-		p.CFrame = p:GetAttribute("Base") * CFrame.Angles(math.rad(up + (down - up) * openness), 0, 0) * CFrame.new(p:GetAttribute("Offset"))
+	waited += dt
+	local every = math.abs(want - openness) > 0.01 and 1 or pace(Bloom.HEART, 130, 420) -- closed and calm it only breathes
+	if every > 0 and beat % every == 0 then
+		local parts, places = table.create(#petals), table.create(#petals)
+		for i, q in ipairs(petals) do
+			local up = -72 - q.ring * 5 + math.sin(t * 1.3 + i) * 1.6
+			local down = q.ring == 1 and -40 or -54 -- opens like a cup, so the ring around it stays clear
+			local clear = q.clear + ((close and 0.62 or 0) - q.clear) * math.min(1, waited * 6)
+			if math.abs(clear - q.clear) > 0.0005 then q.clear = clear q.p.LocalTransparencyModifier = clear end
+			parts[i], places[i] = q.p, q.base * CFrame.Angles(math.rad(up + (down - up) * openness), 0, 0) * q.off
+		end
+		workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
+		waited = 0
 	end
 	if phase ~= "Closed" and not zone then
 		zone = ghost(assets.zoneRing:Clone())
@@ -295,7 +334,11 @@ RunService.Heartbeat:Connect(function(dt)
 		zone.CFrame = CFrame.new(Bloom.HEART + V3(0, 0.35 + math.sin(t * 3) * 0.1, 0)) * CFrame.Angles(0, t * 0.35, 0)
 		zone.Color = state:GetAttribute("HeartHolderId") == player.UserId and rgb(110, 255, 130) or state:GetAttribute("HeartContested") and rgb(255, 80, 78) or rgb(255, 200, 90)
 	end
-	if portal then portal.CFrame *= CFrame.Angles(0, 0, -dt * 0.7) end
+	if portal then
+		spun += dt
+		local often = pace(portal.Position, 90, 260)
+		if often > 0 and beat % often == 0 then portal.CFrame *= CFrame.Angles(0, 0, -spun * 0.7) spun = 0 end
+	end
 end)
 
 ------------------------------------------------------------ wading is slow, ice is fast
@@ -414,10 +457,10 @@ end)
 
 ------------------------------------------------------------ effects sent by the server
 local SHOW = {}
-function SHOW.Pick(pos, char, amount)
+function SHOW.Pick(pos, char, amount, nectar)
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not root or (pos - workspace.CurrentCamera.CFrame.Position).Magnitude > 160 then return end
-	local b = ball(0.9 + math.min(amount, 10) * 0.06, rgb(255, 206, 60), pos, true)
+	local b = ball(0.9 + math.min(amount, 10) * 0.06, nectar and rgb(255, 142, 22) or rgb(255, 206, 60), pos, true)
 	local t0 = os.clock()
 	local con
 	con = RunService.Heartbeat:Connect(function()

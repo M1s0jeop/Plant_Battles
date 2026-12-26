@@ -9,6 +9,7 @@ local bits = require(RS:WaitForChild("VineMoves")).bits
 local plant = require(RS:WaitForChild("TrapMoves")).bits
 local mouse = require(RS:WaitForChild("BananaMoves"))
 local Rules = require(RS:WaitForChild("MelonRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Ball = require(RS:WaitForChild("KiwiRules")) -- how a big ball rolls and bounces
 local V3, rgb, C, A = Vector3.new, Color3.fromRGB, CFrame.new, CFrame.Angles
 local sin, cos, pi, rand, rad, exp = math.sin, math.cos, math.pi, math.random, math.rad, math.exp
@@ -112,7 +113,7 @@ local function splat(pos, color, size, life) -- a puddle that dries up
 		local out = 0.2 + 0.8 * FX.out(min(1, t / 0.2))
 		local dry = 1 - FX.smooth((t - life + 0.6) / 0.6)
 		V.put(q, cf, V3(size * out * (0.55 + 0.45 * dry), min(size * 0.3, 2) * dry + 0.01, size * out * (0.55 + 0.45 * dry)))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function crown(pos, color, size, tall, dur, wait) -- juice that shoots up and falls back
 	local q = V.piece("pmSplash", color)
@@ -122,7 +123,7 @@ local function crown(pos, color, size, tall, dur, wait) -- juice that shoots up 
 		local up = k < 0.3 and FX.out(k / 0.3) or 1 - FX.inn((k - 0.3) / 0.7)
 		local wide = size * (0.3 + 0.8 * FX.out(k))
 		V.put(q, cf, k <= 0 and 0.01 or V3(wide, tall * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function spray(pos, look, n, power, size)
 	FX.burst(pos, n, { tex = "glow", color = { look.juice2, look.juice }, size = { { 0, size }, { 0.7, size * 0.7 }, { 1, 0 } }, fade = { { 0, 0.1 }, { 0.8, 0.2 }, { 1, 1 } }, life = { 0.5, 1.1 }, speed = { power * 0.5, power }, spread = Vector2.new(50, 180), face = Enum.NormalId.Top, accel = V3(0, -60, 0), add = 0.15, glow = 1.7 })
@@ -143,7 +144,7 @@ local function bloom(g, size, look, life, open)
 			local flatten = t < 0.05 and 1 - 5 * t or 1
 			V.put(w.q, C(g - UP * (gone * size * 0.35)) * A(0, w.a, 0) * C(0, 0, size * 0.06 * min(1, k * 8)) * A(lean, 0, 0), V3(size, size * flatten, size) * (1 - 0.55 * gone) + ONE * 0.01)
 		end
-	end, function() for _, w in ipairs(W) do w.q.p:Destroy() end end)
+	end, function() for _, w in ipairs(W) do V.drop(w.q) end end)
 end
 -- slices of melon shoot out of the ground, ring after ring, right to the edge of the reach
 local function slices(g, reach, n, size, look, speed)
@@ -164,7 +165,7 @@ local function slices(g, reach, n, size, look, speed)
 			if k > 0 and once(s, "out") then V.fling("ccDrop", look.juice, s.at + UP * 0.4, 2, { size = 0.3 * size ^ 0.5, power = 16, up = 0.9, life = 0.5 }) end
 			V.put(s.q, C(s.at - UP * s.s * 0.62 * (1 - up)) * A(0, s.a, 0) * A(s.tilt, 0, s.roll), up > 0.01 and s.s * (0.5 + 0.5 * min(up, 1)) or 0.01)
 		end
-	end, function() for _, s in ipairs(list) do s.q.p:Destroy() end end)
+	end, function() for _, s in ipairs(list) do V.drop(s.q) end end)
 end
 local function leaves(pos, look, n, power) V.leaves(pos, n, { look = look.vine, power = power, up = 0.7 }) end
 
@@ -206,7 +207,7 @@ function M.dive(char, shadow)
 			FX.run(0.45, function(q) w.set(2 + big * FX.out(q), 0.25 + 0.75 * q) end, w.kill)
 		end
 	end, function()
-		D.q.p:Destroy()
+		V.drop(D.q)
 		FX.stopEmit(a, 0.6)
 		if dives[char] == D then dives[char] = nil end
 	end)
@@ -223,7 +224,7 @@ function M.slam(char, pos, tier, shadow) -- tier 1 to 4 (MelonRules.TIERS)
 	local look = lookOf(shadow)
 	M.diveEnd(char)
 	local g = V.ground(pos, 4, 14) or pos
-	local reach = Rules.TIERS[tier].radius
+	local reach = Rules.TIERS[tier].radius * Up.sp(char, "watermelon_slam")
 	local eyes = char and inEyes(char)
 	if char and not shadow then V.pose(char, LAND) end
 	if bits.far(g, 420) then return end
@@ -353,8 +354,8 @@ local function drawBall(B, mid, r, dt) -- turns as far as it has moved
 end
 local function squeeze(B, k) B.sq, B.sqT = -k, 0 end
 local function killBall(B)
-	B.q.p:Destroy()
-	for _, l in ipairs(B.leaf) do l.p:Destroy() end
+	V.drop(B.q)
+	for _, l in ipairs(B.leaf) do V.drop(l) end
 	FX.tween(B.sound, 0.2, { Volume = 0 })
 	FX.stopEmit(B.a, 1)
 end
@@ -559,14 +560,15 @@ function M.gun(char, shadow, aim)
 		local q = V.piece("wmSeed", look.tint)
 		local face = CFrame.lookAt(Vector3.zero, d) * A(-pi / 2, 0, 0)
 		FX.run(len / Rules.SEED_SPEED, function(k, t) V.put(q, C(from + d * len * k) * face * A(0, t * 30, 0), V3(0.5, 1.35, 0.5)) end, function()
-			q.p:Destroy()
+			V.drop(q)
 			if not far or not hit.Parent then return end
 			hit.Position = far.Position + far.Normal * 0.2
 			spit:Emit(5)
 			if G.n % 4 == 0 then fling("wmChunk", look, far.Position, 1, { size = 0.35, power = 12, life = 0.5 }) end
 		end)
 	end
-	G.job = FX.run(Rules.GUN_TIME + 1, function(_, t, dt)
+	local long = Rules.GUN_TIME * Up.sp(char, "watermelon_machinegun")
+	G.job = FX.run(long + 1, function(_, t, dt)
 		G.t = t
 		if G.over or not root.Parent then G.job.stop = true return end
 		local want = aim and aim() or char:GetAttribute("MelonAim") or root.CFrame.LookVector
@@ -585,7 +587,7 @@ function M.gun(char, shadow, aim)
 		local s = size * open
 		V.put(body, cf * A(-pi / 2, 0, 0) * A(0, 0.4, 0), V3(1.75, 2.3, 1.75) * s)
 		V.put(barrel, cf * C(0, 0, -0.85 * s) * A(-pi / 2, 0, 0) * A(0, G.turn, 0), V3(1.25, 2.3, 1.25) * s)
-		local full = 1 - 0.75 * clamp(t / Rules.GUN_TIME, 0, 1) -- the melon it shoots from gets emptier
+		local full = 1 - 0.75 * clamp(t / long, 0, 1) -- the melon it shoots from gets emptier
 		V.put(bowl, cf * C(0, 0.78 * s, 0.3 * s) * A(-0.2, 0, 0.12), V3(1.5, 1.5 * full, 1.5) * s)
 		for i, l in ipairs(collar) do V.put(l, cf * C(0, 0, -0.95 * s) * A(-pi / 2, 0, 0) * A(0, i / 6 * 2 * pi, 0) * C(0, 0, 0.5 * s) * A(rad(38) + 0.16 * G.kick, 0, 0), 0.95 * s) end
 		for i, q in ipairs(seeds) do -- seeds hop into the gun
@@ -598,7 +600,7 @@ function M.gun(char, shadow, aim)
 		grips[2]:draw(function(u) return cf * (V3(-0.6 - 0.45 * sin(u * pi), 0.35, -0.35 - 0.85 * u) * s) end, 1, function() return size end)
 		muzzle.CFrame = cf * C(0, 0, -3.1 * s)
 		G.eject, G.side = cf * V3(0.7, 0.2, 0), cf.RightVector
-		if t >= G.next and t < Rules.GUN_TIME + (aim and 0 or 0.2) then
+		if t >= G.next and t < long + (aim and 0 or 0.2) then
 			G.next = max(G.next + Rules.interval(t), t - 0.05)
 			shoot()
 		end
@@ -610,9 +612,9 @@ function M.gun(char, shadow, aim)
 			leaves(body.p.Position, look, 5, 14)
 			sound("mush", root, 0.5, 1)
 		end
-		for _, q in ipairs({ body, barrel, bowl }) do q.p:Destroy() end
-		for _, l in ipairs(collar) do l.p:Destroy() end
-		for _, q in ipairs(seeds) do q.p:Destroy() end
+		for _, q in ipairs({ body, barrel, bowl }) do V.drop(q) end
+		for _, l in ipairs(collar) do V.drop(l) end
+		for _, q in ipairs(seeds) do V.drop(q) end
 		for _, v in ipairs(grips) do v:kill() end
 		FX.gone(muzzle, 0.6)
 		FX.gone(hit, 1.5)
@@ -664,9 +666,9 @@ function M.grow(model, n, shadow)
 		local c = math.floor(hot * 6 + 0.5) / 6
 		if c ~= Q.c then Q.c = c Q.q.p.Color = look.tint:Lerp(look.glow, c * 0.75) end
 	end, function()
-		Q.q.p:Destroy()
+		V.drop(Q.q)
 		Q.curl:kill()
-		for _, l in ipairs(Q.leaf) do l.p:Destroy() end
+		for _, l in ipairs(Q.leaf) do V.drop(l) end
 		if ripe[model] == Q then ripe[model] = nil end
 	end)
 end
@@ -687,7 +689,7 @@ function M.pop(model, pos, n, shadow) -- ripe (n = all the seeds) or early
 	sound("splat", pos, full and 0.8 or 0.4, full and 0.95 or 1.2)
 	if not full then return end
 	local r = V.piece("wmHalf", look.tint) -- the halves fly apart
-	r.p:Destroy()
+	V.drop(r)
 	for i = -1, 1, 2 do
 		local q = V.piece("wmHalf", look.tint)
 		local a = rand() * 6
@@ -696,7 +698,7 @@ function M.pop(model, pos, n, shadow) -- ripe (n = all the seeds) or early
 			v -= UP * 70 * dt
 			at += v * dt
 			V.put(q, C(at) * A(t * 7 * i, a, t * 5), 2.3 * (1 - FX.smooth((u - 0.6) / 0.4)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 	local g = V.ground(pos, 1, 24)
 	bits.wave(g or pos, look.glow, 2, Rules.POP_RADIUS * 2.29, 0.38, 2.8)

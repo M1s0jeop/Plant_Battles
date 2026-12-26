@@ -1,7 +1,7 @@
 -- KiwiTossClient: the key of the Kiwi Ball. The first press throws the kiwi to where you point; it swells up to a big ball that everything you do can hit.
 -- Press again and it bursts. The cooldown starts when the ball is gone (KiwiTossHandler keeps KiwiBall and KiwiBallReady on the player).
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local KiwiToss = RS:WaitForChild("Abilities"):WaitForChild("KiwiToss")
@@ -24,10 +24,14 @@ end
 local function out() return player:GetAttribute("KiwiBall") == true end
 local function wait() return math.max(0, (player:GetAttribute("KiwiBallReady") or 0) - workspace:GetServerTimeNow()) end
 
+local COOLDOWN = Rules.BALL_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("kiwi_toss")):Connect(Up.live(myself, "kiwi_toss", COOLDOWN, function(v) COOLDOWN = v end))
 RunService.Heartbeat:Connect(function()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
 	local flying = out() or tick() - sentAt < 0.4
-	_G.AbilityCooldowns["kiwi_toss"] = flying and { lastUsed = 0, cd = 0, stackText = Moves.myBall() and "BURST" or "..." } or { lastUsed = tick() - Rules.BALL_COOLDOWN + wait(), cd = Rules.BALL_COOLDOWN }
+	_G.AbilityCooldowns["kiwi_toss"] = flying and { lastUsed = 0, cd = 0, stackText = Moves.myBall() and "BURST" or "..." } or { lastUsed = tick() - COOLDOWN + wait(), cd = COOLDOWN }
 end)
 
 UIS.InputBegan:Connect(function(input, processed)

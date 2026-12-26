@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MelonRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local Combat = require(script.Parent:WaitForChild("MelonCombat"))
 local Abilities = RS:WaitForChild("Abilities")
@@ -53,7 +54,7 @@ local function finish(S)
 	Combat.tell("gunEnd", S.body)
 	if S.onEnd then S.onEnd() end
 	if S.shadow then return end
-	ready[S.owner] = os.clock() + Rules.GUN_COOLDOWN
+	ready[S.owner] = os.clock() + Rules.GUN_COOLDOWN * Up.cd(S.owner, "watermelon_machinegun")
 	S.body:SetAttribute("WatermelonMachinegunActive", nil)
 	S.body:SetAttribute("MelonAim", nil)
 	local char, hum = S.body, S.hum
@@ -66,7 +67,7 @@ local function finish(S)
 end
 -- o: owner (player), body (the character or its shadow clone), root, hum (a shadow has none), shadow, onEnd
 local function open(o)
-	local S = { owner = o.owner, body = o.body, root = o.root, hum = o.hum, shadow = o.shadow, onEnd = o.onEnd, power = o.shadow and 0.5 or 1, born = os.clock(), next = Rules.GUN_OPEN, aim = o.root.CFrame.LookVector, told = 0 }
+	local S = { owner = o.owner, body = o.body, root = o.root, hum = o.hum, shadow = o.shadow, onEnd = o.onEnd, power = (o.shadow and 0.5 or 1) * Up.dmg(o.owner, "watermelon_machinegun"), long = Rules.GUN_TIME * Up.sp(o.body, "watermelon_machinegun"), born = os.clock(), next = Rules.GUN_OPEN, aim = o.root.CFrame.LookVector, told = 0 }
 	if guns[S.body] then finish(guns[S.body]) end
 	guns[S.body] = S
 	local ray = RaycastParams.new()
@@ -98,7 +99,7 @@ end
 RunService.Heartbeat:Connect(function(dt)
 	for body, S in pairs(guns) do
 		local t = os.clock() - S.born
-		if not body.Parent or not S.root.Parent or t > Rules.GUN_TIME or S.hum and (S.hum.Health <= 0 or Combat.busy(body, S.root)) then finish(S) continue end
+		if not body.Parent or not S.root.Parent or t > S.long or S.hum and (S.hum.Health <= 0 or Combat.busy(body, S.root)) then finish(S) continue end
 		while t >= S.next do
 			S.next = math.max(S.next + Rules.interval(t), t - 0.1)
 			local d = (S.aim + V3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2 * Rules.SEED_SPREAD).Unit

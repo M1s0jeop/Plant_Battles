@@ -2,7 +2,7 @@
 -- Key: dig. Key or click: burst out and catch. While chewing: click to chew faster, key to spit it out. As a flytrap: click to bite, key to change back.
 -- The server decides (FlytrapHandler, attribute FlytrapForm on the character); your own moves are shown at once (TrapMoves).
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -19,6 +19,9 @@ local root = character:WaitForChild("HumanoidRootPart")
 local hum = character:WaitForChild("Humanoid")
 
 local COOLDOWN, DIG_TIME, DIG_SPEED = 10, 7, 40 -- like in FlytrapHandler
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("flytrap")):Connect(Up.live(myself, "flytrap", COOLDOWN, function(v) COOLDOWN = v end))
 local BITE_EVERY = 0.8
 local lastUsed = -COOLDOWN
 local digAt, upAt, bitAt = nil, nil, -9 -- when you went down, came up, last bit

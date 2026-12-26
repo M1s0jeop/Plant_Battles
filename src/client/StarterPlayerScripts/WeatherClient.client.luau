@@ -253,6 +253,8 @@ for i = 1, RIPPLE_COUNT do
 	}
 end
 
+local Perf = require(game:GetService("ReplicatedStorage"):WaitForChild("Perf")) -- lighter on a slow device
+local rainN = RAIN_COUNT -- how many drops fall just now
 local rainActive = false
 local lastRippleSpawn = 0
 
@@ -295,8 +297,9 @@ local function setRainActive(active)
 	if active == rainActive then return end
 	rainActive = active
 	if active then
+		rainN = Perf.n(RAIN_COUNT)
 		local cx, cz, groundY = getRainFocus()
-		for i = 1, RAIN_COUNT do
+		for i = 1, rainN do
 			local d = rainData[i]
 			d.x = cx + rainRng:NextNumber(-RAIN_HALF_SPAN, RAIN_HALF_SPAN)
 			d.z = cz + rainRng:NextNumber(-RAIN_HALF_SPAN, RAIN_HALF_SPAN)
@@ -374,11 +377,12 @@ twilightEmitter.Enabled = false
 -- Classic Cartoon x Botanical Weather HUD Pill (top-right)
 local oldHud = pg:FindFirstChild("WeatherHUDGui")
 if oldHud then oldHud:Destroy() end
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- phone or not, and how big its screen is
 local hudGui = Instance.new("ScreenGui")
 hudGui.Name = "WeatherHUDGui"
 hudGui.IgnoreGuiInset = true
 hudGui.ResetOnSpawn = false
-hudGui.DisplayOrder = 45
+hudGui.DisplayOrder = Keys.touch() and 5 or 45 -- on a phone below the windows
 hudGui.Parent = pg
 
 local shell = Instance.new("Frame", hudGui)
@@ -481,74 +485,25 @@ devBtn.root.MouseButton1Click:Connect(function()
 	CycleWeather:FireServer()
 end)
 
+local shellScale = Instance.new("UIScale", shell)
 local function repositionDevBtn()
 	local pillH = shell.Size.Y.Offset
 	devBtn.root.Position = UDim2.new(1, -16, 0, 14 + pillH + 8)
+	local k = Keys.touch() and Keys.screen() or nil -- smaller on a phone, and right in the corner
+	shellScale.Scale = k and 0.68 * k or 1
+	shell.Position = k and UDim2.new(1, -8 * k, 0, 8) or UDim2.new(1, -16, 0, 14)
+	devBtn.root.Visible = player:GetAttribute("DevMode") == true and not k
 end
+Keys.Changed:Connect(function() repositionDevBtn() end)
 
 player:GetAttributeChangedSignal("DevMode"):Connect(function()
 	devBtn.root.Visible = (player:GetAttribute("DevMode") == true)
 	repositionDevBtn()
 end)
+repositionDevBtn()
 
--- Weather Alert Toast (top-center, below ClaimHint slot)
-local toastToken = 0
-local toastShell = Instance.new("Frame", hudGui)
-toastShell.Name = "WeatherToast"
-toastShell.AnchorPoint = Vector2.new(0.5, 0)
-toastShell.Position = UDim2.new(0.5, 0, 0, -90)
-toastShell.Size = UDim2.new(0, 480, 0, 50)
-toastShell.BackgroundColor3 = P.GoldLip
-toastShell.BorderSizePixel = 0
-toastShell.Visible = false
-toastShell.ZIndex = 20
-UI.addCorner(toastShell, 14)
-UI.addStroke(toastShell, 2.8, P.Ink)
-
-local toastFace = Instance.new("Frame", toastShell)
-toastFace.Size = UDim2.new(1, 0, 1, -5)
-toastFace.BackgroundColor3 = P.White
-toastFace.BorderSizePixel = 0
-toastFace.ZIndex = 21
-UI.addCorner(toastFace, 14)
-local toastGrad = UI.addVerticalGradient(toastFace, P.GoldFace, P.GoldLip)
-UI.addGloss(toastFace, 0.36, 0.72, 14)
-
-local toastLbl = Instance.new("TextLabel", toastFace)
-toastLbl.Size = UDim2.new(1, -28, 1, 0)
-toastLbl.Position = UDim2.new(0, 14, 0, 0)
-toastLbl.BackgroundTransparency = 1
-toastLbl.Text = ""
-toastLbl.TextScaled = true
-toastLbl.Font = UI.FontDisplay
-toastLbl.TextColor3 = P.White
-toastLbl.ZIndex = 22
-UI.addTextStroke(toastLbl, 2, P.Ink)
-Instance.new("UITextSizeConstraint", toastLbl).MaxTextSize = 15
-
-local function showWeatherToast(data, preset)
-	if not data or data.id == "Clear" then return end
-	toastToken += 1
-	local myToken = toastToken
-	toastShell.BackgroundColor3 = preset.lip
-	toastGrad.Color = UI.toneSeq(preset.top, preset.bot)
-	toastLbl.Text = string.format("%s %s! %s", data.icon or "✨", string.upper(data.name), data.biomeDesc or data.gardenDesc or "")
-	toastShell.Visible = true
-	toastShell.Position = UDim2.new(0.5, 0, 0, -90)
-	local targetY = 74
-	TweenService:Create(toastShell, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, targetY),
-	}):Play()
-	task.delay(3.6, function()
-		if toastToken ~= myToken then return end
-		local tw = TweenService:Create(toastShell, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0, -90),
-		})
-		tw:Play()
-		tw.Completed:Connect(function()
-			if toastToken == myToken then toastShell.Visible = false end
-		end)
-	end)
+local function showWeatherToast(data, preset) -- only on a phone: on a PC the pill opens and says it
+	if data and data.id ~= "Clear" and Keys.touch() and _G.Say then _G.Say((data.icon or "") .. " " .. data.name, preset.lip, 1.8) end
 end
 
 -- Smooth Lighting Tween
@@ -605,11 +560,11 @@ local function updateHUD(data)
 	shell.BackgroundColor3 = preset.lip
 	if isSpecial then
 		faceGrad.Color = UI.toneSeq(UI.darken(preset.bot, 0.35), Color3.fromRGB(22, 30, 28))
-		shell.Size = UDim2.new(0, 266, 0, 84)
+		shell.Size = UDim2.new(0, 266, 0, Keys.touch() and 44 or 84) -- a phone has no room for the two lines, the big message says it anyway
 		gardenLbl.Text = "🌱 " .. (data.gardenDesc or "")
 		biomeLbl.Text = "⚔️ " .. (data.biomeDesc or "")
-		gardenLbl.Visible = true
-		biomeLbl.Visible = true
+		gardenLbl.Visible = not Keys.touch()
+		biomeLbl.Visible = not Keys.touch()
 	else
 		faceGrad.Color = UI.toneSeq(P.ForestBodyTop, P.ForestBodyBot)
 		shell.Size = UDim2.new(0, 224, 0, 44)
@@ -650,7 +605,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if rainActive and camera then
 		local cx, cz, groundY, char = getRainFocus()
 		local span = RAIN_HALF_SPAN * 2
-		for i = 1, RAIN_COUNT do
+		for i = 1, rainN do
 			local d = rainData[i]
 			d.x += WIND_X * clampedDt
 			d.y -= d.speed * clampedDt
@@ -705,5 +660,13 @@ RunService.RenderStepped:Connect(function(dt)
 		timerLbl.Text = string.format("%d:%02d", math.floor(rem / 60), rem % 60)
 	end
 end)
+
+local RATES = { [sunEmitter] = sunEmitter.Rate, [snowEmitter] = snowEmitter.Rate, [twilightEmitter] = twilightEmitter.Rate }
+local function lighter()
+	for e, rate in pairs(RATES) do e.Rate = rate * Perf.f end
+	if rainActive then setRainActive(false) setRainActive(true) end
+end
+Perf.changed:Connect(lighter)
+lighter()
 
 print("WeatherClient loaded!")

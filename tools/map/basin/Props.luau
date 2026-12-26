@@ -357,6 +357,221 @@ return function(K)
 		for i = 0, 3 do local a = i / 4 * math.pi * 2 b:leaf(V(0, 0, 0), V(math.cos(a) * 0.5, 1, math.sin(a) * 0.5), 1.3 + (i % 2) * 0.5, 0.62, 0, i % 2 == 0 and rgb(255, 176, 60) or rgb(255, 120, 44), rgb(255, 226, 120), 0.2) end
 	end
 
+	-- creatures, second batch (2026-12-26)
+	function D.softEyes(b) -- big friendly eyes without eyebrows, with a highlight
+		for s = -1, 1, 2 do
+			b:blob(V(0.46 * s, 0, 0), V(0.36, 0.44, 0.2), 0, 1, 1)
+			b:blob(V(0.42 * s, -0.03, -0.15), V(0.21, 0.29, 0.1), 0, 1, rgb(34, 24, 40))
+			b:blob(V(0.34 * s, 0.1, -0.24), V(0.08, 0.1, 0.04), 0, 0, 1)
+		end
+	end
+	-- woods: a violet that only moves while nobody looks
+	function D.vioBody(b)
+		b:lathe(V(0, 0, 0), { { -0.95, 0.42 }, { -0.5, 0.78, 0.03 }, { 0.2, 0.62, 0.03 }, { 1.15, 0.26 } }, 8, { bottom = true, col = tone(rgb(108, 178, 92), -0.9, 1, 0.7) })
+		for i = 0, 6 do local a = i / 7 * math.pi * 2 b:leaf(V(math.cos(a) * 0.35, 0.1, math.sin(a) * 0.35), V(math.cos(a), -0.45, math.sin(a)), 1.35, 0.78, 0.3, rgb(64, 128, 72), rgb(104, 172, 88), 0.16) end
+	end
+	function D.vioHead(b) -- five petals, a pale face with blushing cheeks
+		local function petal(ang, len, wide, c1, c2, z)
+			local d = V(math.cos(ang), math.sin(ang), 0)
+			local side = V(-d.Y, d.X, 0)
+			local function p(u, v) local w = wide * math.sin(math.clamp(0.22 + v * 0.72, 0, 1) * math.pi) ^ 0.75 return d * (v * len) + side * (u * w) + V(0, 0, z - 0.25 * v + u * u * 0.22 + math.sin(v * math.pi) * 0.14) end
+			for i = -1, 0 do for k = 0, 3 do
+				b:quad(p(i, k / 4), p(i + 1, k / 4), p(i + 1, (k + 1) / 4), p(i, (k + 1) / 4), k < 1 and rgb(92, 50, 160) or k == 3 and c2 or c1, V(0, 0, 9))
+				b:quad(p(i, k / 4) + V(0, 0, 0.16), p(i + 1, k / 4) + V(0, 0, 0.16), p(i + 1, (k + 1) / 4) + V(0, 0, 0.16), p(i, (k + 1) / 4) + V(0, 0, 0.16), K.shade(c1, 0.72), V(0, 0, -9))
+			end end
+		end
+		petal(math.rad(60), 2.15, 1.15, rgb(140, 84, 214), rgb(170, 116, 238), 0.25)
+		petal(math.rad(120), 2.15, 1.15, rgb(134, 80, 208), rgb(166, 112, 236), 0.22)
+		petal(math.rad(-6), 1.95, 1, rgb(160, 104, 230), rgb(192, 142, 248), 0.06)
+		petal(math.rad(186), 1.95, 1, rgb(160, 104, 230), rgb(192, 142, 248), 0.03)
+		petal(math.rad(-90), 1.8, 1.2, rgb(176, 122, 240), rgb(214, 172, 255), -0.08)
+		b:blob(V(0, 0, 0), V(1.02, 0.96, 0.62), 0.02, 1, function(p, n) return K.shade(p.Z > 0.1 and rgb(96, 150, 84) or rgb(255, 240, 190), 0.92 + n.Y * 0.08) end)
+		for s = -1, 1, 2 do b:blob(V(0.7 * s, -0.32, -0.42), V(0.2, 0.14, 0.1), 0, 0, rgb(255, 150, 170)) end
+		b:blob(V(0, -0.42, -0.56), V(0.14, 0.09, 0.08), 0, 0, rgb(120, 60, 90))
+	end
+	function D.vioHand(b) -- a leaf for a hand, hangs from the shoulder, points down
+		b:lathe(V(0, 0, 0), { { -0.9, 0.09 }, { 0, 0.13 } }, 5, { col = rgb(96, 160, 84), bottom = true })
+		for k = -1, 1 do b:leaf(V(0, -0.8, 0), V(k * 0.75, -1, -0.12), 1.05, 0.62, 0, rgb(84, 154, 78), rgb(128, 196, 96), 0.18) end
+	end
+	-- woods: a dog made of bark
+	function D.barkBody(b)
+		b.cf = A(-math.pi / 2, 0, 0) -- the log lies along z, front is -z
+		b:lathe(V(0, 0, 0), { { -1.55, 0.86, 0.04, rgb(104, 72, 62) }, { -0.7, 1.02, 0.05, rgb(126, 88, 72) }, { 0.2, 0.92, 0.05, rgb(112, 78, 66) }, { 1.2, 1.08, 0.05 } }, 9, { shape = 0.07, col = rgb(112, 78, 66) })
+		b:lathe(V(0, -1.6, 0), { { 0, 0.9, 0, rgb(222, 178, 128) }, { 0.06, 0.88 } }, 9, { bottom = true, top = false, straight = true })
+		b:lathe(V(0, -1.64, 0), { { 0, 0.5, 0, rgb(180, 128, 88) }, { 0.06, 0.5 } }, 9, { bottom = true, top = false, straight = true })
+		b:lathe(V(0, -1.68, 0), { { 0, 0.22, 0, rgb(222, 178, 128) }, { 0.06, 0.22 } }, 7, { bottom = true, top = false, straight = true })
+		b.cf = nil
+		for i, q in ipairs({ { 0, -0.7, 0.4 }, { 0.35, 0, -0.5 }, { -0.35, 0.1, 0.6 }, { 0.1, 0.75, -0.2 }, { -0.2, -0.2, 0 } }) do b:leaf(V(q[1], 0.85, q[2]), V(q[3], 0.75, 0.75), 1, 0.62, 0.1, rgb(126, 74, 190), rgb(182, 122, 236), 0.2) end
+		for i, q in ipairs({ { 0.55, -0.4 }, { -0.5, 0.5 } }) do b:blob(V(q[1], 0.82, q[2]), V(0.34, 0.22, 0.34), 0, 0, rgb(110, 206, 190)) end
+	end
+	function D.barkHead(b)
+		b:blob(V(0, 0, 0), V(1.02, 0.94, 0.92), 0.07, 1, tone(rgb(134, 94, 76), -0.9, 0.9, 0.76))
+		b:box(CFrame.new(0, -0.12, -1.1) * A(-math.pi / 2, 0, 0), V(1.1, 1.15, 0.66), rgb(168, 124, 94), 0.82)
+		b:blob(V(0, 0.16, -1.72), V(0.3, 0.22, 0.2), 0, 1, rgb(50, 34, 46))
+		for s = -1, 1, 2 do
+			b:leaf(V(0.62 * s, 0.55, 0.1), V(0.85 * s, 0.35, 0.1), 1.7, 1.3, 1.05, rgb(126, 74, 190), rgb(170, 112, 230), 0.22) -- floppy ears
+			b:tri(V(0.36 * s - 0.12, -0.42, -1.5), V(0.36 * s + 0.12, -0.42, -1.5), V(0.36 * s, -0.8, -1.52), 1, V(0, 0, 3))
+		end
+		b:lathe(V(0.12, 0.8, 0), { { 0, 0.14 }, { 0.6, 0.07, 0, nil, 0.1, 0.1 } }, 5, { col = rgb(104, 72, 62), straight = true }) b:leaf(V(0.22, 1.38, 0.1), V(0.5, 0.8, 0), 0.6, 0.4, 0, rgb(170, 112, 230), nil, 0.2)
+	end
+	function D.barkJaw(b)
+		b:box(CFrame.new(0, -0.08, -0.55), V(0.92, 0.24, 1.15), rgb(146, 104, 82), 0.9)
+		b:blob(V(0, 0.1, -0.62), V(0.26, 0.08, 0.46), 0, 0, rgb(244, 120, 150))
+		for s = -1, 1, 2 do b:tri(V(0.36 * s - 0.1, 0.02, -1), V(0.36 * s + 0.1, 0.02, -1), V(0.36 * s, 0.32, -1.02), 1, V(0, 0, 3)) end
+	end
+	function D.barkLeg(b) b:lathe(V(0, 0, 0), { { -1.05, 0.42, 0.05, rgb(96, 66, 58) }, { -0.8, 0.36, 0.05 }, { 0.1, 0.32 } }, 6, { bottom = true, col = rgb(122, 84, 70) }) end
+	function D.barkTail(b)
+		b:lathe(V(0, 0, 0), { { 0, 0.17 }, { 0.7, 0.11, 0, nil, 0, 0.35 }, { 1.2, 0.07, 0, nil, 0, 0.3 } }, 5, { col = rgb(112, 78, 66), straight = true })
+		for k = -1, 1 do b:leaf(V(0, 1.15, 0.3), V(k * 0.6, 1, 0.1), 0.95, 0.55, 0, rgb(150, 92, 216), rgb(190, 134, 244), 0.2) end
+	end
+	-- woods: a hollow stump with a moustache and a head full of plums
+	function D.stumpBody(b)
+		b:lathe(V(0, 0, 0), { { -1.3, 2.15, 0.09 }, { -0.7, 1.55, 0.05 }, { 0.9, 1.4, 0.04 }, { 1.65, 1.62, 0.05, rgb(218, 176, 130) } }, 10, { col = tone(rgb(124, 86, 80), -1.3, 1.6, 0.74), shape = 0.06, top = false })
+		b:lathe(V(0, 0, 0), { { 1.65, 1.62, 0, rgb(218, 176, 130) }, { 1.7, 1.2, 0, rgb(82, 52, 58) }, { 1, 1.05 } }, 10, { col = rgb(58, 36, 48), topCol = rgb(46, 28, 40) })
+		for i = 0, 5 do b.cf = A(0, i / 6 * math.pi * 2 + 0.5, 0) * CFrame.new(1.35, -0.85, 0) * A(0, 0, -1.2) b:lathe(V(0, 0, 0), { { 0, 0.5 }, { 1.35, 0.14 } }, 5, { col = rgb(104, 70, 68) }) end
+		b.cf = nil
+		b:blob(V(0, 0.02, -1.62), V(0.34, 0.3, 0.42), 0.05, 1, rgb(160, 114, 98)) -- nose
+		for s = -1, 1, 2 do for k = 0, 2 do b:leaf(V(0.12 * s, -0.22, -1.6), V(s, -0.25 - k * 0.42, -0.1), 1.35 - k * 0.22, 0.5, 0.12, rgb(112, 196, 178), rgb(150, 226, 204), 0.3) end end -- moustache
+		b.cf = CFrame.new(1.35, 0.5, 0.5) * A(0.3, 0, -0.7) -- a shelf mushroom on the side
+		b:lathe(V(0, 0, 0), { { 0, 0.16, 0, rgb(236, 220, 226) }, { 0.45, 0.14, 0, rgb(214, 70, 130) }, { 0.5, 0.52 }, { 0.8, 0.3 } }, 7, { col = rgb(214, 70, 130), peak = 0.1 })
+	end
+	function D.stumpLeg(b) -- hangs from the hip, a root with toes
+		b:lathe(V(0, 0, 0), { { -1.5, 0.2, 0.06 }, { -0.7, 0.24, 0.06, nil, 0.05, 0.12 }, { 0, 0.3 } }, 6, { col = rgb(132, 94, 86), bottom = true })
+		for k = -1, 1 do b:leaf(V(0, -1.38, 0), V(k * 0.7, -0.12, -1), 0.72, 0.32, 0, rgb(112, 76, 72), nil, 0.5) end
+	end
+	function D.plum(b)
+		b:blob(V(0, 0, 0), V(0.72, 0.7, 0.72), 0.02, 1, tone(rgb(146, 62, 190), -0.7, 0.7, 0.72))
+		b:leaf(V(0, 0.6, 0), V(0.7, 0.6, 0.2), 0.8, 0.45, 0.1, rgb(112, 190, 96), nil, 0.2)
+		b:lathe(V(0, 0.6, 0), { { 0, 0.07 }, { 0.35, 0.05 } }, 4, { col = rgb(110, 76, 60) })
+	end
+	-- frost: a gourd that thinks it is a penguin
+	function D.pengBody(b)
+		b:lathe(V(0, 0, 0), { { -1.2, 0.7 }, { -0.75, 1.2, 0.02 }, { 0, 1.22, 0.02 }, { 0.62, 0.82, 0.02 }, { 0.9, 0.8, 0.02 }, { 1.45, 0.86, 0.02 }, { 1.95, 0.5 } }, 12, { bottom = true, peak = 0.16, col = function(p, n)
+			local front = p.Z < -0.12 and math.abs(p.X) < (p.Y > 0.75 and 0.62 or 0.86)
+			return K.shade(front and rgb(246, 246, 236) or rgb(54, 84, 132), 0.88 + n.Y * 0.12)
+		end })
+		b:lathe(V(0, 0.76, 0), { { -0.2, 0.96 }, { 0.12, 0.92 } }, 12, { col = rgb(232, 84, 84), straight = true, top = false }) -- scarf
+		b:leaf(V(0.55, 0.66, -0.66), V(0.25, -1, -0.35), 1, 0.42, 0, rgb(232, 84, 84), rgb(255, 126, 112), 0.05)
+		b:lathe(V(0, 2.02, 0), { { 0, 0.16 }, { 0.3, 0.12, 0, nil, 0.06 }, { 0.55, 0.1, 0, nil, 0.28 } }, 5, { col = rgb(120, 158, 92), straight = true })
+		b:leaf(V(0.05, 2.08, 0), V(-0.9, 0.35, 0.2), 0.95, 0.6, 0.2, rgb(98, 172, 96), rgb(138, 208, 116), 0.2)
+	end
+	function D.pengBeak(b) for s = -1, 1, 2 do b:tri(V(-0.34, 0, 0), V(0.34, 0, 0), V(0, 0.02, -0.72), s > 0 and rgb(255, 176, 60) or rgb(232, 134, 44), V(0, -9 * s, 0)) b:tri(V(-0.34, 0, 0), V(0, 0.26 * s, 0.04), V(0, 0.02, -0.72), rgb(255, 186, 72), V(0, 0, 9)) b:tri(V(0.34, 0, 0), V(0, 0.26 * s, 0.04), V(0, 0.02, -0.72), rgb(246, 158, 52), V(0, 0, 9)) end end
+	function D.pengWing(b) -- shoulder at the origin, hangs down, thin along x
+		b:blob(V(0, -0.72, 0.05), V(0.14, 0.82, 0.4), 0, 1, tone(rgb(54, 84, 132), -1.5, 0, 0.85))
+	end
+	function D.pengFoot(b) b:blob(V(0, 0, -0.18), V(0.42, 0.16, 0.56), 0, 1, rgb(255, 164, 58), -0.6) end
+	-- dunes: a cactus that shoots all its needles and stands there in its underpants
+	function D.cactBody(b)
+		local rib = {}
+		for i, q in ipairs({ { -1.45, 0.75 }, { -0.8, 1.42 }, { 0.1, 1.55 }, { 1, 1.25 }, { 1.6, 0.6 } }) do rib[i] = { q[1], q[2] } end
+		local n, pts = 16, {}
+		for k, r in ipairs(rib) do pts[k] = {} for i = 0, n - 1 do local a = i / n * math.pi * 2 local w = r[2] * (i % 2 == 0 and 1 or 0.86) pts[k][i] = V(math.cos(a) * w, r[1], math.sin(a) * w) end end
+		local c = tone(rgb(118, 190, 96), -1.4, 1.6, 0.72)
+		for k = 1, #rib - 1 do for i = 0, n - 1 do local j = (i + 1) % n b:quad(pts[k][i], pts[k][j], pts[k + 1][j], pts[k + 1][i], c, V(0, (rib[k][1] + rib[k + 1][1]) / 2, 0)) end end
+		for i = 0, n - 1 do local j = (i + 1) % n b:tri(pts[5][i], pts[5][j], V(0, 1.72, 0), rgb(134, 206, 106), V(0, 0, 0)) b:tri(pts[1][i], pts[1][j], V(0, -1.5, 0), rgb(84, 142, 76), V(0, 0, 0)) end
+		for i = 0, 5 do local a = i / 6 * math.pi * 2 b:leaf(V(0.25, 1.62, 0.1), V(math.cos(a), 0.62, math.sin(a)), 0.85, 0.52, 0, rgb(255, 104, 146), rgb(255, 156, 180), 0.2) end
+		b:blob(V(0.25, 1.86, 0.1), V(0.24, 0.2, 0.24), 0, 0, rgb(255, 214, 90))
+		b:box(CFrame.new(0, -0.42, -1.5) * A(-0.1, 0, 0), V(0.62, 0.16, 0.12), rgb(56, 84, 52))
+	end
+	function D.cactSpikes(b)
+		for row = 0, 4 do
+			local y = -1 + row * 0.62
+			local r = ({ 1.3, 1.5, 1.52, 1.4, 1.05 })[row + 1]
+			for i = 0, 7 do
+				local a = (i + (row % 2) * 0.5) / 8 * math.pi * 2 + 0.2
+				local d = V(math.cos(a), (row - 1.8) * 0.26, math.sin(a)).Unit
+				if not (d.Z < -0.55 and row >= 1 and row <= 3 and math.abs(d.X) < 0.72) then -- the face stays free
+					local o = V(math.cos(a) * r, y, math.sin(a) * r)
+					for s = -1, 1 do b:leaf(o, d + V(d.Z * s * 0.42, s == 0 and 0.35 or -0.1, -d.X * s * 0.42), 0.82, 0.13, 0, rgb(255, 246, 214), nil, 0.6) end
+				end
+			end
+		end
+	end
+	function D.cactPants(b)
+		local n = 16
+		local function p(i, y, r) local a = i / n * math.pi * 2 return V(math.cos(a) * r, y, math.sin(a) * r) end
+		for i = 0, n - 1 do
+			local c = i % 4 == 1 and rgb(240, 80, 110) or 1
+			b:quad(p(i, -0.42, 1.62), p(i + 1, -0.42, 1.62), p(i + 1, -0.9, 1.52), p(i, -0.9, 1.52), 1, V(0, -0.7, 0))
+			b:quad(p(i, -0.9, 1.52), p(i + 1, -0.9, 1.52), p(i + 1, -1.5, 0.9), p(i, -1.5, 0.9), c, V(0, -0.7, 0))
+			b:quad(p(i, -0.3, 1.65), p(i + 1, -0.3, 1.65), p(i + 1, -0.46, 1.65), p(i, -0.46, 1.65), rgb(240, 80, 110), V(0, -0.4, 0))
+		end
+	end
+	function D.cactArm(b) -- shoulder at the origin, elbow, hand up; for the right side (+x)
+		b:blob(V(0.45, 0, 0), V(0.62, 0.36, 0.36), 0, 1, rgb(106, 176, 88))
+		b:blob(V(0.86, 0.42, 0), V(0.36, 0.68, 0.36), 0, 1, tone(rgb(124, 196, 100), -0.2, 1.1, 0.8))
+	end
+	function D.needle(b) b:lathe(V(0, 0, 0), { { -0.8, 0.02 }, { 0.5, 0.12 }, { 0.8, 0.05 } }, 5, { col = rgb(255, 246, 214), straight = true, bottom = true }) end
+	-- mire: a pitcher plant that blows bubbles
+	function D.potBody(b)
+		b:lathe(V(0, 0, 0), { { -1.55, 0.75 }, { -0.95, 1.5, 0.03 }, { -0.1, 1.55, 0.03 }, { 0.75, 1.02, 0.03 }, { 1.45, 1.2, 0.02, rgb(226, 82, 128) }, { 1.75, 1.5 } }, 10, { bottom = true, top = false, col = function(p, n) return K.shade(p.Y > 0.7 and rgb(226, 88, 138) or p.Y > 0.05 and rgb(214, 206, 104) or rgb(104, 188, 104), 0.9 + n.Y * 0.1) end })
+		b:lathe(V(0, 0, 0), { { 1.75, 1.5, 0, rgb(250, 128, 160) }, { 1.86, 1.2, 0, rgb(120, 38, 78) }, { 1.25, 0.95 } }, 10, { topCol = rgb(92, 214, 222) }) -- the rim and the soap inside
+		for _, q in ipairs({ { 0.9, -0.1, 0.42 }, { 2.4, 0.25, 0.3 }, { 4, -0.4, 0.4 }, { 5.6, 0.1, 0.32 }, { 3.2, -0.8, 0.3 } }) do b:blob(V(math.cos(q[1]) * 1.42, q[2], math.sin(q[1]) * 1.42), V(q[3], q[3], q[3]) * 0.8, 0, 0, rgb(196, 62, 116)) end
+		for i = 0, 4 do local a = i / 5 * math.pi * 2 + 0.3 b:leaf(V(0, -1.2, 0), V(math.cos(a), 0.05, math.sin(a)), 2.2, 0.85, 0.35, rgb(70, 146, 92), rgb(112, 192, 108), 0.2) end
+	end
+	function D.potLid(b) -- a leaf on a hinge behind the rim, opens towards +z
+		for s = -1, 1, 2 do
+			b:quad(V(0, 0, 0), V(1.15 * s, 0.12, -0.9), V(0.85 * s, 0.22, -2.2), V(0, 0.42, -1.3), rgb(112, 192, 108), V(0, -9, 0))
+			b:tri(V(0, 0.42, -1.3), V(0.85 * s, 0.22, -2.2), V(0, 0.2, -2.8), rgb(140, 212, 118), V(0, -9, 0))
+			b:quad(V(0, -0.12, 0), V(1.15 * s, 0, -0.9), V(0.85 * s, 0.1, -2.2), V(0, 0.28, -1.3), rgb(214, 84, 132), V(0, 9, 0))
+			b:tri(V(0, 0.28, -1.3), V(0.85 * s, 0.1, -2.2), V(0, 0.08, -2.8), rgb(226, 104, 148), V(0, 9, 0))
+		end
+	end
+	-- forge: a pepper that cannot stand its own heat
+	function D.chiliBody(b)
+		b:lathe(V(0, 0, 0), { { -1.5, 0.75 }, { -0.9, 1.32, 0.02 }, { 0, 1.36, 0.02 }, { 1, 1.14, 0.02, nil, 0, 0.08 }, { 1.95, 0.86, 0.02, nil, 0, 0.42 }, { 2.75, 0.58, 0, nil, 0, 1.1 }, { 3.1, 0.34, 0, nil, 0, 1.95 }, { 2.85, 0.1, 0, nil, 0, 2.7 } }, 10, { bottom = true, col = tone(rgb(236, 66, 48), -1.5, 2.6, 0.7) })
+		b:blob(V(-0.52, 1.35, -0.62), V(0.13, 0.34, 0.1), 0, 0, rgb(255, 168, 140)) -- shine
+		for i = 0, 6 do local a = i / 7 * math.pi * 2 b:leaf(V(math.cos(a) * 0.7, -1.35, math.sin(a) * 0.7), V(math.cos(a), 0.32, math.sin(a)), 1.12, 0.85, 0, rgb(70, 146, 74), rgb(116, 190, 88), 0.16) end -- green collar as trousers
+	end
+	function D.chiliMouth(b)
+		b:blob(V(0, 0, 0), V(0.6, 0.42, 0.22), 0, 1, rgb(84, 20, 30))
+		for i = -1, 1, 2 do b:tri(V(i * 0.26 - 0.13, 0.3, -0.18), V(i * 0.26 + 0.13, 0.3, -0.18), V(i * 0.26, 0.02, -0.24), 1, V(0, 0, 3)) end
+		b:blob(V(0, -0.16, -0.12), V(0.34, 0.16, 0.14), 0, 0, rgb(255, 150, 70))
+	end
+	-- krugs: boulders with moss, ice or amber growing on their backs. Grey ones get the colour of the camp
+	function D.krugBody(b)
+		b:blob(V(0, 0, 0.1), V(1.7, 1.3, 1.6), 0.13, 1, grad(-1.2, 1.3, 0.62, 0.98))
+		b:blob(V(-0.95, 0.75, 0.35), V(0.95, 0.75, 0.95), 0.14, 0, grad(0, 1.5, 0.7, 1))
+		b:blob(V(1, 0.7, 0.2), V(1.05, 0.85, 1), 0.14, 0, grad(0, 1.5, 0.7, 1))
+	end
+	function D.krugHead(b)
+		b:blob(V(0, 0.12, 0), V(0.98, 0.72, 0.8), 0.09, 1, grad(-0.6, 0.8, 0.72, 1))
+		b:box(CFrame.new(0, -0.5, -0.32) * A(0.12, 0, 0), V(1.7, 0.52, 1), 0.72, 0.94) -- underbite
+		for s = -1, 1, 2 do
+			b:tri(V(0.52 * s - 0.17, -0.26, -0.78), V(0.52 * s + 0.17, -0.26, -0.78), V(0.52 * s, 0.24, -0.86), rgb(250, 240, 212), V(0, 0, 3))
+			b:tri(V(0.52 * s - 0.17, -0.26, -0.78), V(0.52 * s, 0.24, -0.86), V(0.52 * s, -0.24, -0.6), rgb(226, 212, 184), V(9 * s, 0, 0))
+			b:tri(V(0.52 * s + 0.17, -0.26, -0.78), V(0.52 * s, 0.24, -0.86), V(0.52 * s, -0.24, -0.6), rgb(226, 212, 184), V(-9 * s, 0, 0))
+		end
+		b:box(CFrame.new(0, 0.5, -0.66) * A(-0.25, 0, 0), V(1.72, 0.3, 0.42), 0.84, 0.9) -- brow
+	end
+	function D.krugArm(b) -- shoulder at the origin, a pebble for an arm and a boulder for a fist
+		b:blob(V(0, -0.42, 0), V(0.5, 0.66, 0.5), 0.1, 0, 0.8)
+		b:blob(V(0.05, -1.62, -0.1), V(0.88, 0.86, 0.9), 0.12, 1, grad(-2.4, -0.8, 0.66, 0.98))
+		for k = -1, 1 do b:blob(V(0.05 + k * 0.42, -1.82, -0.82), V(0.24, 0.3, 0.24), 0.05, 0, 0.92) end
+	end
+	function D.krugLeg(b) b:blob(V(0, 0, 0), V(0.58, 0.68, 0.64), 0.1, 0, grad(-0.6, 0.6, 0.62, 0.86), -0.8) end
+	function D.krugMoss(b) -- brambles, a mushroom and a flower
+		b:lathe(V(0, 0.7, 0.2), { { -0.1, 1.75, 0.13 }, { 0.42, 1.35, 0.12 }, { 0.72, 0.6, 0.1 } }, 10, { col = tone(rgb(94, 176, 82), 0.6, 1.5, 0.72), peak = 0.06 })
+		for i = 0, 7 do local a = i / 8 * math.pi * 2 b:leaf(V(math.cos(a) * 1.2, 0.86, 0.2 + math.sin(a) * 1.15), V(math.cos(a), -0.25, math.sin(a)), 0.95, 0.6, 0.35, rgb(78, 156, 72), rgb(124, 200, 92), 0.18) end
+		b.cf = CFrame.new(-0.55, 1.25, 0.5) * A(0.1, 0, 0.25)
+		b:lathe(V(0, 0, 0), { { 0, 0.18, 0, rgb(240, 228, 214) }, { 0.55, 0.15, 0, rgb(214, 74, 70) }, { 0.55, 0.62 }, { 0.95, 0.34 } }, 8, { col = rgb(226, 82, 74), peak = 0.14 })
+		for _, q in ipairs({ { 0.34, 0.82, -0.2 }, { -0.25, 0.9, -0.28 }, { 0, 0.86, 0.38 } }) do b:blob(V(q[1], q[2], q[3]), V(0.12, 0.09, 0.12), 0, 0, 1) end
+		b.cf = CFrame.new(0.62, 1.4, 0.1) * A(-0.3, 0, -0.3)
+		for i = 0, 4 do local a = i / 5 * math.pi * 2 b:leaf(V(0, 0, 0), V(math.cos(a), 0.4, math.sin(a)), 0.55, 0.42, 0, rgb(255, 214, 96), rgb(255, 236, 160), 0.1) end
+		b:blob(V(0, 0.12, 0), V(0.16, 0.14, 0.16), 0, 0, rgb(214, 120, 50))
+	end
+	function D.krugGems(b) -- crystals, tinted by the camp
+		for _, q in ipairs({ { 0, 0.95, 0.35, 0, -0.25, 2.1, 0.5 }, { -0.85, 0.85, 0.3, 0.55, -0.1, 1.5, 0.42 }, { 0.9, 0.85, 0.25, -0.5, -0.15, 1.6, 0.44 }, { -0.35, 0.75, 1, 0.25, 0.65, 1.35, 0.38 }, { 0.5, 0.75, 1, -0.3, 0.6, 1.15, 0.36 }, { 1.4, 0.55, 0.5, -1, 0.1, 0.9, 0.3 } }) do
+			b.cf = CFrame.new(q[1], q[2], q[3]) * A(q[5], 0, q[4])
+			b:lathe(V(0, 0, 0), { { -0.3, q[7] * 0.8 }, { q[6] * 0.62, q[7] }, { q[6], q[7] * 0.12 } }, 6, { straight = true, col = function(p, n) return 0.78 + n.X * 0.12 + n.Y * 0.12 + p.Y * 0.03 end, topCol = 1 })
+		end
+	end
+	function D.krugPebble(b) -- the smallest one is only a face
+		b:blob(V(0, 0, 0), V(1.5, 1.35, 1.4), 0.1, 1, grad(-1.2, 1.3, 0.66, 1))
+		b:box(CFrame.new(0, -0.5, -1.12) * A(0.1, 0, 0), V(1.35, 0.42, 0.5), 0.7, 0.92)
+		for s = -1, 1, 2 do b:tri(V(0.4 * s - 0.15, -0.32, -1.36), V(0.4 * s + 0.15, -0.32, -1.36), V(0.4 * s, 0.1, -1.4), rgb(250, 240, 212), V(0, 0, 3)) end
+	end
+
 	-- water: one wide faceted sheet that can be raised as a whole
 	function D.waterSheet(b)
 		local X, Z, C = 324, 184, 13.5

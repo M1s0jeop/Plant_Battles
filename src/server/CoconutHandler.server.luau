@@ -2,6 +2,7 @@
 -- The throwing itself happens in CombatCoreHandler, which looks at the CoconutFists attribute set here. CocoMoves draws it.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local CoconutSlam = RS.Abilities:WaitForChild("CoconutSlam")
 local CoconutFX = RS.Abilities:WaitForChild("CoconutFX")
 
@@ -17,11 +18,12 @@ CoconutSlam.OnServerEvent:Connect(function(player)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or not char:FindFirstChild("HumanoidRootPart") then return end
 	local now = os.clock()
-	if lastUsed[char] and now - lastUsed[char] < COOLDOWN - 0.3 then return end -- a little slack for the connection
+	if lastUsed[char] and now - lastUsed[char] < COOLDOWN * Up.cd(player, "coconut_slam") - 0.3 then return end -- a little slack for the connection
 	lastUsed[char] = now
-	char:SetAttribute("CoconutFists", workspace:GetServerTimeNow() + CAST_TIME + BUFF_TIME)
+	local long = BUFF_TIME * Up.sp(player, "coconut_slam")
+	char:SetAttribute("CoconutFists", workspace:GetServerTimeNow() + CAST_TIME + long)
 	for _, other in ipairs(Players:GetPlayers()) do -- your own is already on your screen
-		if other ~= player then CoconutFX:FireClient(other, "cast", char, BUFF_TIME) end
+		if other ~= player then CoconutFX:FireClient(other, "cast", char, long) end
 	end
 end)
 print("CoconutHandler loaded!")

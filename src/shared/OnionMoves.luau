@@ -99,7 +99,7 @@ local function ringOut(pos, turn, from, to, dur, o) -- a real onion ring that wi
 		local r = from + (to - from) * FX.out(k)
 		V.put(q, C(pos + UP * (o.high or 0) * FX.out(k)) * turn * A(0, spin * k, 0), V3(r, min(r * 0.8, o.thick or 3) * (1 - k * k * 0.7) + 0.02, r))
 		if k > 0.5 then q.p.Transparency = FX.smooth((k - 0.5) / 0.5) end
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function chunks(pos, look, n, power, size) -- wet white bits and juice
 	V.fling("onChunk", look.tint, pos, n, { size = size or 0.8, power = power, life = 0.8, up = 0.5 })
@@ -202,7 +202,7 @@ function M.cloud(pos, radius, life, shadow, key)
 		end
 		if t > life - 0.6 and once(lumps, "off") then for _, e in ipairs(a0:GetChildren()) do e.Enabled = false end end
 	end, function()
-		for _, l in ipairs(lumps) do l.q.p:Destroy() end
+		for _, l in ipairs(lumps) do V.drop(l.q) end
 		if curl then curl:kill() end
 		FX.gone(a0, 1.8)
 	end)
@@ -299,7 +299,7 @@ local function giant(g, look, size, height)
 		return top
 	end
 	function G.kill()
-		G.bulb.p:Destroy()
+		V.drop(G.bulb)
 		G.stalk:kill()
 		for _, l in ipairs(G.leaves) do l.v:kill() end
 	end
@@ -360,7 +360,7 @@ function M.bounce(char, o)
 			held[i + 1]:draw(function(u) return at - down * (s * 0.7 + u * s * 1.7) + lean * (u * u * s * 1.4) end, 1, function() return s / 1.5 end)
 		end
 	end, function()
-		held[1].p:Destroy()
+		V.drop(held[1])
 		for i = 2, 4 do held[i]:kill() end
 	end)
 
@@ -486,7 +486,7 @@ function M.breath(char, secs, shadow)
 			local s = 1.5 * FX.back(min(1, t / 0.1)) * (first and 0.55 or 1)
 			if t > 0.17 and once(B, "b1") then
 				bite(cf, first)
-				whole.p:Destroy()
+				V.drop(whole)
 				half = V.piece("onHalf", look.tint)
 				FX.sound("chomp2", root, 0.8, 0.95)
 			end
@@ -496,7 +496,7 @@ function M.breath(char, secs, shadow)
 			end
 			if half then V.put(half, cf * A(-0.9, 0, 0), s * (t > 0.35 and 0.8 or 1)) else V.put(whole, cf, s) end
 		elseif once(B, "away") then
-			if half then half.p:Destroy() end
+			if half then V.drop(half) end
 			if not first then V.fling("onHalf", look.tint, root.Position + UP * 2.5 - root.CFrame.LookVector * 1.5, 1, { size = 1.2, power = 12, life = 1, up = 1.2, push = -root.CFrame.LookVector * 14 }) end
 		end
 		-- the breath
@@ -518,7 +518,7 @@ function M.breath(char, secs, shadow)
 			p.t += dt
 			local k = p.t / p.life
 			if k >= 1 then
-				p.q.p:Destroy()
+				V.drop(p.q)
 				table.remove(puffs, i)
 			else
 				p.v = p.v * (1 - min(1, 2.4 * dt)) + UP * 3 * dt
@@ -540,10 +540,10 @@ function M.breath(char, secs, shadow)
 		end
 	end, function()
 		if breathing[char] == B then breathing[char] = nil end
-		if whole.p.Parent then whole.p:Destroy() end
-		if half then half.p:Destroy() end
+		if whole.p.Parent then V.drop(whole) end
+		if half then V.drop(half) end
 		for _, l in ipairs(lines) do l.v:kill() end
-		for _, p in ipairs(puffs) do p.q.p:Destroy() end
+		for _, p in ipairs(puffs) do V.drop(p.q) end
 	end)
 end
 function M.breathEnd(char) if breathing[char] then breathing[char].over = true end end
@@ -587,8 +587,7 @@ function M.storm(char, center, secs, radius, height, shadow, sure)
 	local edge = FX.disc("ring", C(g + UP * 0.25), radius * 2.29, look.glow, { glow = 2.2, fade = 1 })
 	local fumes = {}
 	for i = 1, 4 do
-		fumes[i] = V.vine({ n = 22, r = 0.3, tip = 0.5, look = look.fume, seg = "onTube" })
-		for _, p in ipairs(fumes[i].parts) do p.Transparency = 0.1 end
+		fumes[i] = V.vine({ n = 22, r = 0.3, tip = 0.5, look = look.fume, seg = "onTube", lazy = true }) -- made one after the other, just before they climb
 	end
 	-- the cloud
 	local top = g + UP * height
@@ -599,7 +598,7 @@ function M.storm(char, center, secs, radius, height, shadow, sure)
 		local a = i / n * 2 * pi + ring
 		local dark = rand()
 		local color = look.storm:Lerp(look.storm2, dark)
-		sky[i] = { q = V.piece("onPuff", color), color = color, a = a, r = radius * (ring == 0 and 0 or ring == 1 and 0.36 or 0.7) + (rand() - 0.5) * 2, s = radius * (ring == 2 and 0.55 or 0.68) * (0.85 + rand() * 0.35), y = (ring == 2 and -0.6 or 1.2) + rand() * 1.5, ph = rand() * 6, at = 0.42 + ring * 0.08 + rand() * 0.1, flash = -9 }
+		sky[i] = { color = color, a = a, r = radius * (ring == 0 and 0 or ring == 1 and 0.36 or 0.7) + (rand() - 0.5) * 2, s = radius * (ring == 2 and 0.55 or 0.68) * (0.85 + rand() * 0.35), y = (ring == 2 and -0.6 or 1.2) + rand() * 1.5, ph = rand() * 6, at = 0.42 + ring * 0.08 + rand() * 0.1, flash = -9 }
 	end
 	local cloudy = FX.anchor(top - UP * 1.5)
 	cloudy.Size = V3(radius * 1.8, 3, radius * 1.8)
@@ -657,6 +656,11 @@ function M.storm(char, center, secs, radius, height, shadow, sure)
 			local up = FX.out(clamp((t - 0.2) / 0.5, 0, 1))
 			local thin = 1 - FX.smooth((t - 0.95) / 0.6)
 			for i, f in ipairs(fumes) do
+				if not f.built then
+					if t < 0.02 + i * 0.035 then continue end
+					f:build()
+					for _, p in ipairs(f.parts) do p.Transparency = 0.1 end
+				end
 				f:draw(function(u)
 					local a = i / 4 * 2 * pi + u * 6.5 + t * 2.4
 					local r = 3.4 + sin(u * pi) * 2.6 + u * 2
@@ -673,6 +677,10 @@ function M.storm(char, center, secs, radius, height, shadow, sure)
 			FX.sound("boom2", cloudy, 0.3, 0.6, 1.2)
 		end
 		for _, p in ipairs(sky) do
+			if not p.q then
+				if t < p.at - 0.03 then continue end
+				p.q = V.piece("onPuff", p.color)
+			end
 			local open = t > p.at and FX.back(clamp((t - p.at) / 0.5, 0, 1)) or 0
 			local a = p.a + t * 0.3
 			local s = p.s * open * (1 + 0.05 * sin(t * 2 + p.ph)) * (1 + 0.15 * away) + 0.01
@@ -688,19 +696,19 @@ function M.storm(char, center, secs, radius, height, shadow, sure)
 			nextFlash = t + 0.45 + rand() * 0.6
 			local one, two = sky[rand(1, #sky)], sky[rand(1, #sky)]
 			one.flash, two.flash = t, t
-			if not far then
+			if not far and one.q and two.q then
 				local a, b = one.q.p.Position - UP * 3.4, two.q.p.Position - UP * 3.4
 				if (a - b).Magnitude > 4 then FX.bolt(a, b, look.glow, 2.2, 0.2) end
 				FX.light(a, look.glow, 40, 0.6, 0.25)
 			end
 		end
 	end, function()
-		for _, p in ipairs(outer) do p.q.p:Destroy() end
-		for _, p in ipairs(inner) do p.q.p:Destroy() end
+		for _, p in ipairs(outer) do V.drop(p.q) end
+		for _, p in ipairs(inner) do V.drop(p.q) end
 		for _, r in ipairs(roots) do r.v:kill() end
-		for _, q in ipairs(rings) do q.p:Destroy() end
+		for _, q in ipairs(rings) do V.drop(q) end
 		for _, f in ipairs(fumes) do f:kill() end
-		for _, p in ipairs(sky) do p.q.p:Destroy() end
+		for _, p in ipairs(sky) do if p.q then V.drop(p.q) end end
 		edge.kill()
 		FX.gone(cloudy, 1.5)
 		if S.pose then S.pose.stop() end
@@ -756,7 +764,7 @@ function M.drop(id, from, speed, shadow)
 		if mark then mark.set(2 + 5 * min(1, t / 0.35), 0.75 - 0.45 * min(1, t / 0.35)) end
 	end, function()
 		dropping[id] = nil
-		q.p:Destroy()
+		V.drop(q)
 		if mark then mark.kill() end
 	end)
 end
@@ -767,7 +775,7 @@ function M.splat(id, pos, direct, model, shadow)
 	local look = lookOf(shadow)
 	local q = V.piece("onBulb", look.tint) -- squashed flat for a blink
 	local yaw = rand() * 6
-	FX.run(0.11, function(k) V.put(q, C(pos + UP * 0.5) * A(0, yaw, 0), V3(3 + 2.6 * k, 3 - 2.6 * k, 3 + 2.6 * k)) end, function() q.p:Destroy() end)
+	FX.run(0.11, function(k) V.put(q, C(pos + UP * 0.5) * A(0, yaw, 0), V3(3 + 2.6 * k, 3 - 2.6 * k, 3 + 2.6 * k)) end, function() V.drop(q) end)
 	for i = 1, 3 do -- it falls apart into its rings
 		local d = V3(rand() - 0.5, 0, rand() - 0.5)
 		ringOut(pos + UP * (0.3 + i * 0.35), A(d.X * 0.9, 0, d.Z * 0.9), 0.8, (direct and 2.6 or 2) + i * 0.75, 0.42 + i * 0.09, { look = look, high = 1 + i * 0.8, thick = 3 })

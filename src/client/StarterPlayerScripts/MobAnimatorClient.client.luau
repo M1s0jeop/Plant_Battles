@@ -1,5 +1,5 @@
 -- MobAnimatorClient: 60 FPS Astra-inspired procedural animation & combat VFX engine for all mobs & bosses.
--- Drives idle breathing, archetype locomotion (Humanoid, Boss, Raptor, Krug, Gromp, Wolf),
+-- Drives idle breathing, archetype locomotion (Humanoid, Boss, Raptor, Krug),
 -- airborne flail, stun sway, hit flinch, death topple, and keyframed attack windups/strikes with layered VFX.
 
 local Players = game:GetService("Players")
@@ -17,6 +17,7 @@ fxFolder = Instance.new("Folder")
 fxFolder.Name = "_MobAnimFX"
 fxFolder.Parent = workspace
 
+local Perf = require(RS:WaitForChild("Perf"))
 local BossPoses = require(RS:WaitForChild("BossPoses")) -- both bosses move by their own poses
 local camera = workspace.CurrentCamera
 local rigs = {} -- [Model] = rigState
@@ -258,34 +259,6 @@ local function spawnWindCone(originPos, lookDir, color, scale)
 	end
 end
 
--- Snap neon tongue lash beam for Gromp
-local function spawnTongueBeam(fromPos, toPos, color)
-	local delta = toPos - fromPos
-	local len = math.clamp(delta.Magnitude, 1.5, 16)
-	local dir = (delta.Magnitude > 0.05) and delta.Unit or Vector3.new(0, 0, -1)
-	local mid = fromPos + dir * (len * 0.5)
-	local beam = makeFXPart(Vector3.new(0.55, 0.55, len), color, Enum.Material.Neon, 0.08)
-	beam.CFrame = CFrame.lookAt(mid, mid + dir)
-	beam.Parent = fxFolder
-
-	local tip = makeFXPart(Vector3.new(1.2, 1.2, 1.2), Color3.new(1, 1, 1), Enum.Material.Neon, 0.1)
-	tip.Shape = Enum.PartType.Ball
-	tip.CFrame = CFrame.new(fromPos + dir * len)
-	tip.Parent = fxFolder
-
-	TweenService:Create(beam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		Size = Vector3.new(0.08, 0.08, 0.5),
-		CFrame = CFrame.lookAt(fromPos, fromPos + dir),
-		Transparency = 1,
-	}):Play()
-	TweenService:Create(tip, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(2.6, 2.6, 2.6),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(beam, 0.22)
-	Debris:AddItem(tip, 0.24)
-end
-
 -- Snappy 3D impact spark cross on HitFlinch
 local function spawnHitSparkCross(pos, color, heavy)
 	local s = heavy and 1.45 or 0.95
@@ -352,6 +325,7 @@ local function registerMob(model)
 		throatSac = model:FindFirstChild("ThroatSac"),
 		joints = joints,
 		baseC0 = baseC0,
+		still = {},
 		arch = model:GetAttribute("MobArchetype") or "Humanoid",
 		scale = model:GetAttribute("MobScale") or 1.0,
 		accent = model:GetAttribute("MobAccent") or Color3.fromRGB(190, 95, 255),
@@ -436,7 +410,7 @@ MobAnimEvent.OnClientEvent:Connect(function(model, actionName, duration, targetP
 	local glintAnchor = rig.rightArm or rig.head or rig.torso
 	if actionName == "SwipeL" or actionName == "ColossusCleaveL" then
 		glintAnchor = rig.leftArm or glintAnchor
-	elseif actionName == "BeakSnap" or actionName == "FangBite" or actionName == "TongueLash" or actionName == "GrompHop" then
+	elseif actionName == "BeakSnap" then
 		glintAnchor = rig.head or glintAnchor
 	end
 	spawnTelegraphGlint(glintAnchor, accent, rig.isBoss and 1.35 or math.max(0.75, s * 0.85), dur)
@@ -512,29 +486,6 @@ local function computeBasePose(rig, now, hSpd, vVel)
 		p.LeftHip = cf(0, 0, 0, stomp * 0.52 * walkAlpha, 0, 0)
 		p.RightHip = cf(0, 0, 0, -stomp * 0.52 * walkAlpha, 0, 0)
 
-	elseif arch == "Gromp" then
-		local hop = math.sin(t * 7.5)
-		local croak = math.max(0, math.sin(t * 2.4))
-		p.RootJoint = cf(0, (math.max(0, hop) * 0.42 * walkAlpha + croak * 0.08 * (1 - walkAlpha)) * rig.scale, 0,
-			math.rad(-10 * math.max(0, hop) * walkAlpha), 0, math.cos(t * 7.5) * 0.06 * walkAlpha)
-		p.Neck = cf(0, 0, 0, croak * 0.16 * (1 - walkAlpha) + math.max(0, hop) * 0.12 * walkAlpha, math.sin(t * 1.7) * 0.1, 0)
-		p.ThroatJoint = cf(0, -croak * 0.10 * rig.scale, -croak * 0.24 * rig.scale, -croak * 0.22, 0, 0)
-		p.LeftHip = cf(0, 0, 0, -math.max(0, hop) * 0.72 * walkAlpha, 0, math.rad(-12) * math.max(0, hop) * walkAlpha)
-		p.RightHip = cf(0, 0, 0, -math.max(0, hop) * 0.72 * walkAlpha, 0, math.rad(12) * math.max(0, hop) * walkAlpha)
-
-	elseif arch == "Wolf" then
-		local gallop = math.sin(t * 11.5)
-		local gallopOff = math.sin(t * 11.5 + 1.45)
-		local breath = math.sin(t * 2.8)
-		p.RootJoint = cf(0, (math.abs(gallop) * 0.26 * walkAlpha + breath * 0.06 * (1 - walkAlpha)) * rig.scale, 0,
-			gallop * 0.14 * walkAlpha + breath * 0.03, 0, 0)
-		p.Neck = cf(0, 0, 0, -gallop * 0.1 * walkAlpha + math.rad(-8 * walkAlpha), math.sin(t * 1.8) * 0.14 * (1 - walkAlpha), 0)
-		p.FrontLeftHip = cf(0, 0, 0, gallop * 0.78 * walkAlpha, 0, 0)
-		p.FrontRightHip = cf(0, 0, 0, -gallop * 0.78 * walkAlpha, 0, 0)
-		p.HindLeftHip = cf(0, 0, 0, gallopOff * 0.82 * walkAlpha, 0, 0)
-		p.HindRightHip = cf(0, 0, 0, -gallopOff * 0.82 * walkAlpha, 0, 0)
-		p.TailJoint = cf(0, 0, 0, math.rad(12) * walkAlpha + breath * 0.08, math.sin(t * (walkAlpha > 0.2 and 12 or 4.5)) * 0.35, 0)
-
 	else
 		-- Humanoid / Boss
 		local freq = rig.isBoss and 5.2 or 7.6
@@ -594,14 +545,6 @@ local function overlayAttackPose(rig, p, now)
 			spawnWindCone(origin, look, rig.accent, s)
 		elseif name == "BeakSnap" or name == "TalonLunge" then
 			spawnCrescentSlash(origin + look * (1.0 * s), look, rig.accent, 2.8 * math.max(0.85, s), 0, 105, false)
-		elseif name == "FangBite" then
-			spawnCrescentSlash(origin + look * (1.2 * s), look, rig.accent, 3.2 * math.max(0.85, s), 25, 110, false)
-		elseif name == "ClawRend" then
-			spawnCrescentSlash(origin + look * (1.2 * s), look, rig.accent, 3.4 * math.max(0.85, s), 34, 115, false)
-			spawnCrescentSlash(origin + look * (1.2 * s), look, rig.accent, 3.4 * math.max(0.85, s), -34, 115, false)
-		elseif name == "TongueLash" then
-			local toPos = (act.targetPos and typeof(act.targetPos) == "Vector3") and act.targetPos or (origin + look * 8)
-			spawnTongueBeam(rig.head and rig.head.Position or origin, toPos, rig.accent)
 		elseif name == "BossCast" then
 			spawnSlamShockwave(origin, 11.0, rig.accent, s * 0.9)
 		elseif name == "BossNova" then
@@ -648,18 +591,6 @@ local function overlayAttackPose(rig, p, now)
 		p.LeftWing = blend(cf(0, 0, 0, math.rad(-15), 0, math.rad(-72)), cf(0, 0, 0, math.rad(18), 0, math.rad(28)))
 		p.RightWing = blend(cf(0, 0, 0, math.rad(-15), 0, math.rad(72)), cf(0, 0, 0, math.rad(18), 0, math.rad(-28)))
 
-	elseif name == "FangBite" or name == "ClawRend" or name == "WolfPounce" then
-		p.RootJoint = blend(cf(0, -0.35 * s, 0.35 * s, math.rad(-14), 0, 0), cf(0, 0.25 * s, -0.75 * s, math.rad(12), 0, 0))
-		p.Neck = blend(cf(0, 0, 0, math.rad(20), 0, 0), cf(0, 0, 0, math.rad(-26), 0, 0))
-		p.FrontLeftHip = blend(cf(0, 0, 0, math.rad(-38), 0, 0), cf(0, 0, 0, math.rad(68), 0, 0))
-		p.FrontRightHip = blend(cf(0, 0, 0, math.rad(-38), 0, 0), cf(0, 0, 0, math.rad(68), 0, 0))
-		p.TailJoint = blend(cf(0, 0, 0, math.rad(-14), 0, 0), cf(0, 0, 0, math.rad(32), 0, 0))
-
-	elseif name == "TongueLash" or name == "GrompHop" then
-		p.RootJoint = blend(cf(0, -0.38 * s, 0.25 * s, math.rad(12), 0, 0), cf(0, 0.32 * s, -0.5 * s, math.rad(-18), 0, 0))
-		p.Neck = blend(cf(0, 0, 0, math.rad(24), 0, 0), cf(0, 0, 0, math.rad(-24), 0, 0))
-		p.ThroatJoint = blend(cf(0, -0.15 * s, -0.25 * s, 0, 0, 0), cf(0, 0, 0.1 * s, 0, 0, 0))
-
 	elseif name == "BossCast" or name == "BossNova" then
 		p.RootJoint = blend(cf(0, 0.55 * s, 0, math.rad(12), 0, 0), cf(0, -0.25 * s, 0, math.rad(-16), 0, 0))
 		p.RightShoulder = blend(cf(0, 0, 0, math.rad(158), 0, math.rad(32)), cf(0, 0, 0, math.rad(38), 0, math.rad(78)))
@@ -680,7 +611,8 @@ end
 RunService.RenderStepped:Connect(function(dt)
 	frameCount += 1
 	local now = tick()
-	local camPos = camera and camera.CFrame.Position or Vector3.zero
+	local eye = camera and camera.CFrame or CFrame.identity
+	local camPos, ahead = eye.Position, eye.LookVector
 	local smoothAlpha = math.clamp(dt * 16, 0.12, 0.55)
 
 	for model, rig in pairs(rigs) do
@@ -689,8 +621,9 @@ RunService.RenderStepped:Connect(function(dt)
 			continue
 		end
 
-		local dist = (rig.hrp.Position - camPos).Magnitude
-		if dist > MAX_ANIM_DIST and not rig.deadAt then
+		local off = rig.hrp.Position - camPos
+		local dist = off.Magnitude
+		if dist > MAX_ANIM_DIST * Perf.far and not rig.deadAt then
 			if not rig.culled then
 				rig.culled = true
 				for jName, joint in pairs(rig.joints) do
@@ -704,9 +637,11 @@ RunService.RenderStepped:Connect(function(dt)
 		rig.culled = false
 
 		-- Throttle mid-distance mobs to every 2nd frame for smooth CPU budget
-		if dist > FULL_FPS_DIST and (frameCount % 2 == 0) and not rig.action and not rig.deadAt then
+		if dist > FULL_FPS_DIST * Perf.far and (frameCount % 2 == 0) and not rig.action and not rig.deadAt then
 			continue
 		end
+		-- out of the picture: every 4th frame
+		if dist > 35 and frameCount % 4 ~= 0 and not rig.deadAt and off:Dot(ahead) < dist * 0.2 then continue end
 
 		local pose = {}
 
@@ -752,10 +687,13 @@ RunService.RenderStepped:Connect(function(dt)
 
 		local alpha = (rig.action or rig.flinch or rig.deadAt or rig.boss) and math.clamp(dt * 28, 0.28, 0.85) or smoothAlpha
 		for jName, joint in pairs(rig.joints) do
-			if joint.Parent and rig.baseC0[jName] then
-				local offset = pose[jName] or CFrame.new()
-				local target = rig.baseC0[jName] * offset
-				joint.C0 = joint.C0:Lerp(target, alpha)
+			local offset, base = pose[jName], rig.baseC0[jName]
+			if base then
+				if offset or rig.boss or not rig.still[jName] then
+					local now0 = joint.C0:Lerp(offset and base * offset or base, alpha)
+					joint.C0 = now0
+					rig.still[jName] = not offset and now0:FuzzyEq(base, 1e-4) -- a joint without a pose that is back in its place can be left alone
+				end
 			end
 		end
 	end

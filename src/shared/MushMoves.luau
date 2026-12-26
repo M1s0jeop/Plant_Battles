@@ -99,7 +99,7 @@ local function billow(pos, look, n, size, reach, life, rise) -- clouds that roll
 			local s = w * FX.back(clamp(k / 0.22, 0.02, 1)) * (1 - FX.smooth((k - 0.45) / 0.55)) + 0.01
 			V.put(q, C(pos + V3(cos(a) * far * go, s * 0.25 + (rise or 0) * go, sin(a) * far * go)) * turn * A(t * 1.4, 0, 0), s)
 			q.p.Transparency = 1 - (0.88 - 0.6 * k * k) * clamp(((q.p.Position - camera().Position).Magnitude - s * 0.6) / 9, 0.08, 1) -- never right in front of your eyes
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 
@@ -114,7 +114,7 @@ local function drawShroom(S, base, tall, wide, sq) -- sq: the cap pressed flat (
 	S.at = base * C(0, tall * 0.9, 0)
 	V.put(S.cap, S.at, V3(wide * (1 + sq * 0.5), wide * (1 - sq), wide * (1 + sq * 0.5)))
 end
-local function killShroom(S) S.stem.p:Destroy() S.cap.p:Destroy() end
+local function killShroom(S) V.drop(S.stem) V.drop(S.cap) end
 -- a face on it: eyes with lids. open 0 asleep, 1 wide awake
 local function newFace(look)
 	local F = { eyes = {}, lids = {} }
@@ -137,7 +137,7 @@ local function drawFace(F, cf, apart, size, open, t)
 	end
 end
 M.bits = { newShroom = newShroom, drawShroom = drawShroom, newFace = newFace, drawFace = drawFace, Fresh = Fresh } -- for AbilityExhibits
-local function killFace(F) for i = 1, 2 do F.eyes[i].p:Destroy() F.lids[i].p:Destroy() end end
+local function killFace(F) for i = 1, 2 do V.drop(F.eyes[i]) V.drop(F.lids[i]) end end
 
 ------------------------------------------------------------ 1. MUSHROOM CLOUD: a fairy ring shoots up and breathes spores
 local clouds = {}
@@ -161,15 +161,19 @@ function M.cloud(id, char, center, secs, shadow)
 	local function grow(a, r, tall, wide, big)
 		local g = V.ground(mid + V3(cos(a) * r, 0, sin(a) * r), 9, 24)
 		if not g then return end
-		local S = newShroom(look)
+		local S = {} -- its pieces are made when it comes out of the ground
 		S.g, S.a, S.tall, S.wide, S.big, S.wait, S.lean, S.ph = g - UP * 0.15, a, tall, wide, big, 0.16 + r / 62 + rand() * 0.07, A(0, rand() * 6, 0) * A((rand() - 0.5) * (big and 0.2 or 0.4), 0, (rand() - 0.5) * (big and 0.2 or 0.4)), rand()
-		if big then
-			local a0 = FX.anchor(g + UP * tall)
+		L.list[#L.list + 1] = S
+	end
+	local function comeOut(S)
+		local q = newShroom(look)
+		S.stem, S.cap = q.stem, q.cap
+		if S.big then
+			local a0 = FX.anchor(S.g + UP * (S.tall + 0.15))
 			S.air = a0
 			S.dust = FX.emitter(a0, { tex = "glow", color = { look.spore, look.glow }, size = { { 0, 0.55 }, { 0.6, 0.4 }, { 1, 0 } }, fade = { { 0, 0 }, { 0.7, 0.25 }, { 1, 1 } }, life = { 1.2, 2.4 }, speed = { 3, 11 }, spread = 180, drag = 2.2, accel = V3(0, -1.5, 0), glow = 2.4, add = 0.7 })
 			S.smoke = FX.emitter(a0, { tex = "smoke", color = { look.fog, look.fog2 }, size = { { 0, 3 }, { 0.4, 7.5 }, { 1, 11 } }, fade = { { 0, 0.5 }, { 0.5, 0.68 }, { 1, 1 } }, life = { 1.6, 2.6 }, speed = { 3, 8 }, spread = 180, drag = 1.5, accel = V3(0, -2.5, 0), spin = { -40, 40 }, add = 0.05, lit = 0.7, glow = 1.5 })
 		end
-		L.list[#L.list + 1] = S
 	end
 	local off = rand() * 6
 	for i = 1, 12 do grow(off + i / 12 * 2 * pi, (i % 2 == 0 and 13.2 or 19.6) + rand() * 1.4, 3 + rand() * 1.3 + (i % 3) * 1.3, 4 + rand() * 0.8 + (i % 3) * 0.7, true) end
@@ -178,9 +182,9 @@ function M.cloud(id, char, center, secs, shadow)
 	for i = 1, 18 do
 		local a, r = off + i * 2.4, rule.inner + 2 + (i / 18) ^ 0.6 * 11
 		local g, n = V.ground(mid + V3(cos(a) * r, 0, sin(a) * r), 9, 24)
-		if g then L.stains[#L.stains + 1] = { q = stain(look), cf = CFrame.fromMatrix(g + n * (0.03 + i * 0.004), n:Cross(V3(0.31, 0.1, 0.94)).Unit, n) * A(0, rand() * 6, 0), s = 2.4 + rand() * 1.8, wait = r / 62 } end
+		if g then L.stains[#L.stains + 1] = { cf = CFrame.fromMatrix(g + n * (0.03 + i * 0.004), n:Cross(V3(0.31, 0.1, 0.94)).Unit, n) * A(0, rand() * 6, 0), s = 2.4 + rand() * 1.8, wait = r / 62 } end
 	end
-	for i = 1, 16 do L.fog[i] = { q = lump(look, 1), a = i / 16 * 2 * pi, r = (i % 2 == 0 and 13 or 20) + rand() * 1.5, s = 6.5 + rand() * 3.5, y = rand() * 1.2, ph = rand() * 6, turn = A(0, rand() * 6, 0) } end
+	for i = 1, 16 do L.fog[i] = { a = i / 16 * 2 * pi, r = (i % 2 == 0 and 13 or 20) + rand() * 1.5, s = 6.5 + rand() * 3.5, y = rand() * 1.2, ph = rand() * 6, turn = A(0, rand() * 6, 0) } end
 	-- a breath of spores runs outwards from the stomp
 	task.delay(0.16, function()
 		bits.wave(mid, look.glow, 3, rule.outer * 2.3, 0.6, 2.4)
@@ -202,6 +206,7 @@ function M.cloud(id, char, center, secs, shadow)
 			if k > 0 and (k < 1 or S.big or e > 0 or not S.still) then
 				if not S.out then
 					S.out = true
+					comeOut(S)
 					if S.big then V.dirt(S.g, 0.7, 2) sound("squish", S.g, 0.22, 0.8 + rand() * 0.5, 0.4) end
 				end
 				S.still = k >= 1
@@ -230,10 +235,15 @@ function M.cloud(id, char, center, secs, shadow)
 		end
 		for _, s in ipairs(L.stains) do
 			local k = FX.out(clamp((t - s.wait) / 0.3, 0, 1)) * (1 - FX.smooth(e / 0.8))
-			if k < 1 or not s.still then s.still = k >= 1 V.put(s.q, s.cf, V3(s.s * k + 0.01, 0.35, s.s * k + 0.01)) end
+			if t > s.wait and not s.q and k > 0 then s.q = stain(look) end
+			if s.q and (k < 1 or not s.still) then s.still = k >= 1 V.put(s.q, s.cf, V3(s.s * k + 0.01, 0.35, s.s * k + 0.01)) end
 		end
 		local show = FX.smooth((t - 0.35) / 0.8) * (1 - FX.smooth(e / 0.7))
-		for _, f in ipairs(L.fog) do -- rolls slowly around the ring; clears where you look from
+		for i, f in ipairs(L.fog) do -- rolls slowly around the ring; clears where you look from
+			if not f.q then
+				if t < 0.18 + i * 0.01 then continue end -- one after the other; they cannot be seen before 0.35
+				f.q = lump(look, 1)
+			end
 			local a = f.a + t * 0.11
 			local pos = mid + V3(cos(a) * f.r, f.y + 0.7 + sin(t * 0.9 + f.ph) * 0.5, sin(a) * f.r)
 			V.put(f.q, C(pos) * f.turn * A(0, t * 0.2, 0), V3(f.s, f.s * 0.42, f.s) * (0.3 + 0.7 * show))
@@ -241,9 +251,9 @@ function M.cloud(id, char, center, secs, shadow)
 			f.q.p.Transparency = 1 - 0.26 * show * near
 		end
 	end, function()
-		for _, S in ipairs(L.list) do killShroom(S) if S.air then FX.stopEmit(S.air, 2.5) end end
-		for _, s in ipairs(L.stains) do s.q.p:Destroy() end
-		for _, f in ipairs(L.fog) do f.q.p:Destroy() end
+		for _, S in ipairs(L.list) do if S.stem then killShroom(S) end if S.air then FX.stopEmit(S.air, 2.5) end end
+		for _, s in ipairs(L.stains) do if s.q then V.drop(s.q) end end
+		for _, f in ipairs(L.fog) do if f.q then V.drop(f.q) end end
 		if clouds[id] == L then clouds[id] = nil end
 	end)
 end
@@ -344,7 +354,7 @@ function M.slash(char, shadow)
 			sound("thud", root, 0.3, 1.1)
 			if own(char) then FX.shake(0.12) end
 		end
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 	FX.ribbon(function() return tip end, 0.3, { look.foam, look.juice2 }, inEyes(char) and 0.5 or 1.9, 0.2, { glow = 1.1, fade = 0.05 })
 end
 
@@ -368,7 +378,7 @@ function M.sprout(id, model, owner, from, shadow, second)
 		FX.run(wait, function(k)
 			local top = rootOf(model) and headOf(model, root) or from
 			V.put(q, C(from:Lerp(top, k) + UP * sin(k * pi) * 5) * A(k * 9, k * 7, 0), 1.1)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 		FX.ribbon(function() return q.p.Position end, wait, { look.bright, look.glow }, 0.6, 0.2, { glow = 1.6, fade = 0.2 })
 	end
 	local spot = FX.anchor(root.Position)
@@ -459,7 +469,7 @@ local function halves(pos, right, front, size, look) -- the mushroom falls in tw
 			turn += dt * 9 * (v.Magnitude > 4 and 1 or 0)
 			if g and at.Y < g.Y + size * 0.25 and v.Y < 0 then at = V3(at.X, g.Y + size * 0.25, at.Z) v = V3(v.X * 0.5, -v.Y * 0.35, v.Z * 0.5) end
 			V.put(q, C(at) * CFrame.fromAxisAngle(front, -s * turn) * base, size * (1 - FX.smooth((k - 0.7) / 0.3)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 local function guillotine(K, from)
@@ -525,8 +535,8 @@ local function guillotine(K, from)
 			end
 		end
 	end, function()
-		for i = 1, 2 do posts[i].p:Destroy() hats[i].p:Destroy() end
-		beam.p:Destroy() blade.p:Destroy()
+		for i = 1, 2 do V.drop(posts[i]) V.drop(hats[i]) end
+		V.drop(beam) V.drop(blade)
 	end)
 end
 function M.call(char) -- the sign for it, with the key
@@ -574,7 +584,7 @@ function M.sow(char, at, shadow)
 	local high = 2 + (at - from).Magnitude * 0.12
 	FX.run(0.32, function(k)
 		V.put(q, C(from:Lerp(at, k) + UP * sin(k * pi) * high) * A(k * 9, k * 5, 0), 0.6 + 0.3 * k)
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 	FX.ribbon(function() return q.p.Position end, 0.32, { look.bright, look.glow }, 0.5, 0.16, { glow = 1.5, fade = 0.2 })
 end
 function M.mine(model) -- tag PuffMine
@@ -622,7 +632,7 @@ function M.mine(model) -- tag PuffMine
 		cap.p.Color = look.tint:Lerp(look.glow, (k >= 1 and 0.16 + 0.12 * sin(t * 7) or 0) + open * 0.12)
 		if ring then ring.set(Rules.trigger(k) * 2 * min(1, up), 0.62 + 0.1 * breath, t * 14) end
 	end, function()
-		for _, q in ipairs({ body, cap, mouth, bubble }) do q.p:Destroy() end
+		for _, q in ipairs({ body, cap, mouth, bubble }) do V.drop(q) end
 		killFace(face)
 		if ring then ring.kill() end
 	end)
@@ -640,7 +650,7 @@ function M.boom(pos, radius, k, shadow)
 		at += v * dt
 		rot *= A(spin.X * dt, spin.Y * dt, spin.Z * dt)
 		V.put(q, C(at) * rot, 2.4 * s * (1 - FX.smooth((j - 0.75) / 0.25)) + 0.01)
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 	-- a little mushroom cloud, and a wall of spores that rolls out to where it reaches
 	billow(g, look, 20, radius * 0.19, radius * 0.86, 0.95)
 	billow(g, look, 9, radius * 0.17, radius * 0.45, 0.8)
@@ -683,7 +693,7 @@ function M.mist(from, to, radius, secs, shadow) -- what is left of it drifts awa
 			l.q.p.Transparency = 1 - 0.52 * show * clamp(((pos - cam).Magnitude - l.s * 0.6) / 10, 0.05, 1)
 		end
 	end, function()
-		for _, l in ipairs(list) do l.q.p:Destroy() end
+		for _, l in ipairs(list) do V.drop(l.q) end
 		FX.stopEmit(a, 1.9)
 	end)
 end

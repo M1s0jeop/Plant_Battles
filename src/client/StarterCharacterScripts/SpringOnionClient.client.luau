@@ -1,6 +1,6 @@
 -- SpringOnionClient: the key for Spring Onion Bounce, and the jump itself: 0.35 s to ram the onion into the ground, then straight up with
 -- control in the air. The look is in OnionMoves; SpringOnionHandler shows it to the others.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Onion = require(RS:WaitForChild("OnionMoves"))
@@ -10,16 +10,19 @@ local character = script.Parent
 local root = character:WaitForChild("HumanoidRootPart")
 local humanoid = character:WaitForChild("Humanoid")
 local COOLDOWN, JUMP, AIR_SPEED = 8, 350, 60
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("spring_onion")):Connect(Up.live(myself, "spring_onion", COOLDOWN, function(v) COOLDOWN = v JUMP, AIR_SPEED = 350 * math.sqrt(Up.dmg(myself, "spring_onion")), 60 * Up.sp(myself, "spring_onion") end))
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local lastUsed, busy = -COOLDOWN, false
 local function myKey()
 	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "spring_onion" then return KEYS[s] end end
 	return nil
 end
-RunService.Heartbeat:Connect(function()
-	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns.spring_onion = { lastUsed = lastUsed, cd = COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns.spring_onion = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 
 local function bounce()
 	busy = true

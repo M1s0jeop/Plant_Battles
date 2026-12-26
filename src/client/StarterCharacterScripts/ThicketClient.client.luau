@@ -1,6 +1,6 @@
 -- ThicketClient: erupt a thicket of wild vines in a circle around you.
 
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -10,6 +10,9 @@ local VineThicket = Abilities:WaitForChild("VineThicket")
 local Vines = require(RS:WaitForChild("VineMoves"))
 
 local COOLDOWN = 12
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("vine_thicket")):Connect(Up.live(myself, "vine_thicket", COOLDOWN, function(v) COOLDOWN = v end))
 local lastUsed = -COOLDOWN
 
 local SLOT_KEYCODES = {
@@ -27,10 +30,10 @@ local function getMyKey()
 	return nil, nil
 end
 
-RunService.Heartbeat:Connect(function()
-	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns["vine_thicket"] = { lastUsed = lastUsed, cd = COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns["vine_thicket"] = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 
 UIS.InputBegan:Connect(function(input, processed)
 	if processed then return end

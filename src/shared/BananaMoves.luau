@@ -4,11 +4,12 @@
 -- Your own throws and rides start at once with the key; when the server announces them a moment later they are not started again.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, mouse, and the buttons on a phone
 local FX = require(RS:WaitForChild("BossFX"))
 local V = require(RS:WaitForChild("VineFX"))
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local Path = require(RS:WaitForChild("BananaPath"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local bits = require(RS:WaitForChild("VineMoves")).bits
 local V3, rgb, A = Vector3.new, Color3.fromRGB, CFrame.Angles
 local sin, cos, pi, rand, rad = math.sin, math.cos, math.pi, math.random, math.rad
@@ -102,7 +103,7 @@ local function splat(pos, look, size, life)
 		local out = 0.2 + 0.8 * FX.out(math.min(1, t / 0.2))
 		local dry = 1 - FX.smooth((t - life + 0.5) / 0.5)
 		V.put(q, cf, V3(size * out * (0.55 + 0.45 * dry), size * 0.5 * dry + 0.01, size * out * (0.55 + 0.45 * dry)))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function splash(pos, look, size) -- cream that jumps up and falls back
 	local q = V.piece("pmSplash", look.cream)
@@ -111,7 +112,7 @@ local function splash(pos, look, size) -- cream that jumps up and falls back
 		local up = k < 0.32 and FX.out(k / 0.32) or 1 - FX.inn((k - 0.32) / 0.68)
 		local wide = size * (0.35 + 0.75 * FX.out(k))
 		V.put(q, cf, V3(wide, size * 1.25 * up + 0.02, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function slices(pos, look, n, size, power, push) V.fling("bnSlice", look.skin, pos, n, { size = size, power = power, life = 0.8, up = 0.5, push = push }) end
 local function drops(pos, look, n, size, power) V.fling("ccDrop", look.cream, pos, n, { size = size, power = power, life = 0.55, up = 0.5, fall = 84 }) end
@@ -180,10 +181,8 @@ end
 local ray = RaycastParams.new()
 ray.FilterType, ray.IgnoreWater = Enum.RaycastFilterType.Exclude, true
 function M.aim(char)
-	local cam = workspace.CurrentCamera
-	local at = cam.ViewportSize / 2
-	if not firstPerson() and UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter and UIS.MouseEnabled and UIS:GetLastInputType() ~= Enum.UserInputType.Gamepad1 then at = UIS:GetMouseLocation() end
-	local r0 = cam:ViewportPointToRay(at.X, at.Y)
+	local from, way = Keys.ray(char)
+	local r0 = { Origin = from, Direction = way }
 	local root = rootOf(char)
 	local own = root and (root.Position - r0.Origin).Magnitude or 0
 	local skip = { char, V.folder, FX.folder, workspace:FindFirstChild("ShadowClones") }
@@ -252,7 +251,7 @@ function M.charge(char) -- while the key is down. Set H.k from 0 to 1, M.drop(ch
 			if H.k > 0.15 then V.sparkle(H.pos, Ripe, 1, (0.3 + 0.35 * H.k) * near) end
 		end
 	end, function()
-		if not H.taken then H.q.p:Destroy() end
+		if not H.taken then V.drop(H.q) end
 		if held[char] == H then held[char] = nil end
 	end)
 	return H
@@ -288,7 +287,7 @@ function M.rangAim()
 	end
 	function P.kill()
 		ring.kill() line.kill()
-		for _, q in ipairs(P.dots) do q.p:Destroy() end
+		for _, q in ipairs(P.dots) do V.drop(q) end
 	end
 	return P
 end
@@ -308,7 +307,7 @@ local function caught(char, look, pos, mineOwn)
 	FX.run(0.3, function(k)
 		if not char.Parent or not root.Parent then return end
 		V.put(q, grip(char) * A(0, k * 9, 0), 3.6 * (1 - FX.inn(k)) + 0.01)
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 -- the whole flight, there and back. id nil: your own, started with the key
 local flying = {}
@@ -348,7 +347,9 @@ function M.rang(id, char, from, dir, dist, wall, shadow)
 	sound("squish", from, 0.3, 0.8, 0.4)
 	FX.flare(F.pos, look.glow, 4, 0.16)
 	flying[char] = F
+	local fast = shadow and 1 or 1 / Up.cd(char, "banana_boomerang") -- as in BoomerangHandler
 	F.job = FX.run(9, function(_, t, dt)
+		t *= fast
 		if F.clank and t < outTime then turn, outTime, wall = F.clank, t, -level end -- a circling kiwi was in the way: straight home
 		F.clank = nil
 		if not root.Parent or not alive(char) then -- nobody to come back to
@@ -402,7 +403,7 @@ function M.rang(id, char, from, dir, dist, wall, shadow)
 		end
 	end, function()
 		if flying[char] == F then flying[char] = nil end
-		F.q.p:Destroy()
+		V.drop(F.q)
 		disc.kill()
 		for _, x in ipairs(tails) do x.job.stop = true end
 		if own then mine.rang = os.clock() - 1.1 end -- a late announcement of a very short throw
@@ -550,7 +551,7 @@ function M.ride(char, now) -- now: your own, started with the key
 			cam.FieldOfView += (fov + 15 * k * k - cam.FieldOfView) * math.min(1, dt * 6)
 		end
 	end, function()
-		if not R.taken then R.q.p:Destroy() end
+		if not R.taken then V.drop(R.q) end
 		dust.Enabled = false
 		wind:Stop()
 		FX.gone(anchor, 1)
@@ -652,7 +653,7 @@ function M.kick(id, char, from, dir, speed, shadow)
 		local grow = shadow and FX.back(math.min(1, t / 0.15)) * 0.7 or 1
 		V.put(K.q, CFrame.lookAt(K.pos, K.pos + dir) * A(rad(-8), 0, t * 21), BOARD * grow + 0.01)
 	end, function()
-		K.q.p:Destroy()
+		V.drop(K.q)
 		tail.stop = true
 		for i, o in pairs(kicks) do if o == K then kicks[i] = nil end end
 	end)
@@ -726,8 +727,8 @@ local function newPeel(look)
 		P.stem.p.Color = look.skin:Lerp(c, k)
 	end
 	function P.kill()
-		for _, s in ipairs(P.strips) do s.q.p:Destroy() end
-		P.stem.p:Destroy()
+		for _, s in ipairs(P.strips) do V.drop(s.q) end
+		V.drop(P.stem)
 	end
 	return P
 end
@@ -868,7 +869,7 @@ function M.slip(id, model, dir, pos) -- somebody stepped on it
 			local a = t * 7 + i / 3 * 2 * pi
 			V.put(q, CFrame.new(c + V3(cos(a) * 1.5, sin(t * 9 + i) * 0.2, sin(a) * 1.5)) * A(0.5, -a, 0.4), 0.75 * math.min(1, t * 6, (1 - k) * 5) + 0.01)
 		end
-	end, function() for _, q in ipairs(stars) do q.p:Destroy() end end)
+	end, function() for _, q in ipairs(stars) do V.drop(q) end end)
 end
 M.bits = { newPeel = newPeel, Ripe = Ripe } -- for AbilityExhibits
 return M

@@ -1,5 +1,5 @@
 -- WalnutHelmetClient: put the walnut helmet on and become a giant. The cooldown starts when you are small again.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("NutRules"))
@@ -8,6 +8,9 @@ local WalnutHelmet = RS:WaitForChild("Abilities"):WaitForChild("WalnutHelmet")
 
 local char = script.Parent
 local COOLDOWN = Rules.GIANT.cooldown
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("walnut_helmet")):Connect(Up.live(myself, "walnut_helmet", COOLDOWN, function(v) COOLDOWN = v end))
 local lastUsed = -COOLDOWN
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local function myKey()
@@ -27,5 +30,5 @@ UIS.InputBegan:Connect(function(input, processed)
 	if not hum or hum.Health <= 0 or char:GetAttribute("FlytrapForm") or char:GetAttribute("SunForm") or char:GetAttribute("CannonForm") then return end
 	lastUsed = tick()
 	WalnutHelmet:FireServer()
-	Moves.giant(char, Rules.GIANT.time)
+	Moves.giant(char, Rules.GIANT.time * Up.sp(myself, "walnut_helmet"))
 end)

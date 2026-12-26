@@ -5,6 +5,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("NutRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local WalnutHelmet, NutFX = Abilities:WaitForChild("WalnutHelmet"), Abilities:WaitForChild("NutFX")
 local G = Rules.GIANT
@@ -59,14 +60,15 @@ local function finish(player, S, how)
 end
 
 WalnutHelmet.OnServerEvent:Connect(function(player)
-	if active[player] or os.clock() - (lastUsed[player] or -99) < G.cooldown - 0.2 then return end
+	if active[player] or os.clock() - (lastUsed[player] or -99) < G.cooldown * Up.cd(player, "walnut_helmet") - 0.2 then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not char:FindFirstChild("Head") or not hum or hum.Health <= 0 then return end
 	for _, a in ipairs(FORMS) do if char:GetAttribute(a) then return end end
 	if _G.CocoAPI and _G.CocoAPI.dropShield then _G.CocoAPI.dropShield(player) end
-	local S = { char = char, hum = hum, max = hum.MaxHealth, conns = {}, till = os.clock() + G.time }
+	local long = G.time * Up.sp(player, "walnut_helmet")
+	local S = { char = char, hum = hum, max = hum.MaxHealth, conns = {}, till = os.clock() + long, long = long }
 	active[player] = S
 	lastUsed[player] = os.clock()
 	char:SetAttribute("HealthResetAt", tick())
@@ -75,11 +77,11 @@ WalnutHelmet.OnServerEvent:Connect(function(player)
 	S.last = hum.Health
 	char:SetAttribute("WalnutHelmetActive", true)
 	char:SetAttribute("DamageReduction", G.cut)
-	char:SetAttribute("GiantPower", G.power)
-	char:SetAttribute("GiantUntil", workspace:GetServerTimeNow() + G.time)
+	char:SetAttribute("GiantPower", 1 + (G.power - 1) * Up.dmg(player, "walnut_helmet"))
+	char:SetAttribute("GiantUntil", workspace:GetServerTimeNow() + long)
 	char:SetAttribute("BaseWalkSpeed", G.speed) -- every slow and stun gives this one back
 	if not held(char) then hum.WalkSpeed = char:GetAttribute("VineThicketSlowed") and G.speed / 2 or G.speed end
-	NutFX:FireAllClients("giant", char, G.time)
+	NutFX:FireAllClients("giant", char, long)
 	task.spawn(function() -- grows in jerks
 		local t0 = os.clock()
 		for _, g in ipairs(G.grow) do
@@ -120,7 +122,7 @@ _G.WalnutHelmetAPI = {
 	extend = function(player, secs) -- the Shellbreaker keeps you big
 		local S = active[player]
 		if not S then return false end
-		S.till = math.min(os.clock() + G.time, S.till + (secs or 2))
+		S.till = math.min(os.clock() + S.long, S.till + (secs or 2))
 		S.char:SetAttribute("GiantUntil", workspace:GetServerTimeNow() + S.till - os.clock())
 		return true
 	end,

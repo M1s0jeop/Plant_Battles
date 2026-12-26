@@ -4,6 +4,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("RoseRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("RoseCombat"))
 local ThornSlash = RS:WaitForChild("Abilities"):WaitForChild("ThornSlash")
 local S = Rules.SLASH
@@ -13,17 +14,18 @@ local states = {} -- [player] = { n charges, since: when the one that is filling
 local function stateOf(player)
 	local st = states[player]
 	if not st then st = { n = S.charges, since = 0, step = 1, till = 0, ready = 0, seq = 0 } states[player] = st end
+	st.recharge, st.back = S.recharge * Up.cd(player, "thorn_slash"), S.back * Up.sp(player, "thorn_slash")
 	return st
 end
 local function fill(st, now)
-	while st.n < S.charges and now - st.since >= S.recharge do st.n += 1 st.since += S.recharge end
+	while st.n < S.charges and now - st.since >= st.recharge do st.n += 1 st.since += st.recharge end
 end
 local function sync(player, st, step, hits) -- the player's own screen counts along; this puts it right
 	local now = os.clock()
 	fill(st, now)
-	ThornSlash:FireClient(player, st.seq, st.n, st.n < S.charges and S.recharge - (now - st.since) or 0, st.step, math.max(0, st.till - now), step, hits)
+	ThornSlash:FireClient(player, st.seq, st.n, st.n < S.charges and st.recharge - (now - st.since) or 0, st.step, math.max(0, st.till - now), step, hits)
 end
-local function sooner(st, hits) st.since -= S.back * hits end
+local function sooner(st, hits) st.since -= st.back * hits end
 function Combat.charge(player, count)
 	local st = stateOf(player)
 	fill(st, os.clock())
@@ -36,14 +38,14 @@ local function cutHits(player, char, pos, dir, damage) -- in front
 	for _, e in ipairs(Combat.targets(player, char)) do
 		local d = e.root.Position - pos
 		local far = (d * FLAT).Magnitude - math.max(0, (math.min(e.root.Size.X, e.root.Size.Z) - 2) / 2)
-		if far <= S.reach and math.abs(d.Y) <= S.high and (far <= S.near or Rules.flat(d):Dot(dir) >= S.cone) and Combat.hurt(e, player, damage) then models[#models + 1] = e.model end
+		if far <= S.reach and math.abs(d.Y) <= S.high and (far <= S.near or Rules.flat(d):Dot(dir) >= S.cone) and Combat.hurt(e, player, damage * Up.dmg(player, "thorn_slash")) then models[#models + 1] = e.model end
 	end
 	return models
 end
 local function spinHits(player, char, pos, damage, throw, dir) -- all around
 	local models = {}
 	for _, e in ipairs(Combat.round(player, char, pos, S.radius, S.spinHigh)) do
-		if Combat.hurt(e, player, damage) then
+		if Combat.hurt(e, player, damage * Up.dmg(player, "thorn_slash")) then
 			models[#models + 1] = e.model
 			if throw and not e.root.Anchored and not e.model:GetAttribute("IsBoss") then
 				e.root.AssemblyLinearVelocity = Rules.flat(e.root.Position - pos, dir) * S.out + Vector3.new(0, S.up, 0)

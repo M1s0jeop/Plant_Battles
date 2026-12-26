@@ -5,6 +5,7 @@
 --   Showcase.show(exhibit)   exhibit: { high, wide, pitch, draw = function(R, t, dt) end, kill = function() end }. R: the table top, the front is +Z
 --     pitch: how far from above the camera looks at first (radians, 0.14 if left out)
 --   Showcase.place(name)     another scene from ShowScenes
+--   Showcase.dim(k, seconds) the place goes dark (0 to 1), what glows stays bright. Showcase.near(k): the camera goes closer (below 1) or away. Both end with the next show()
 --   Showcase.close()
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -43,7 +44,7 @@ local function lightUp(def)
 			local w
 			for _, x in ipairs(watch) do if x.inst == inst and x.key == key then w = x end end
 			if not w then w = { inst = inst, key = key, outside = inst[key] } watch[#watch + 1] = w end
-			w.goal = v
+			w.goal, w.base = v, v
 		end
 	end
 end
@@ -60,6 +61,41 @@ local function holdLight()
 		end
 		w.set = w.goal
 	end
+end
+-- a dark moment: the light goes down and a black curtain hides the place behind the table
+local dimK, dimTo, dimRate, near, curtain = 0, 0, 1, 1, nil
+local NIGHT = Color3.fromRGB(30, 20, 46)
+function S.dim(k, dur) dimTo, dimRate = k, 1 / max(dur or 0.4, 0.05) end
+function S.near(k) near = k end
+local function dimmer(dt)
+	if dimK == dimTo then return end
+	dimK = dimK < dimTo and min(dimTo, dimK + dt * dimRate) or max(dimTo, dimK - dt * dimRate)
+	for _, w in ipairs(watch) do
+		if w.goal ~= nil and w.base ~= nil and w.inst == Lighting then
+			if w.key == "Brightness" then w.goal = w.base * (1 - 0.8 * dimK)
+			elseif w.key == "Ambient" or w.key == "OutdoorAmbient" then w.goal = w.base:Lerp(NIGHT, 0.85 * dimK) end
+		end
+	end
+	if scene then -- the small lamps of the place as well
+		if not scene.lamps then
+			scene.lamps = {}
+			for _, l in ipairs(scene.folder:GetDescendants()) do if l:IsA("PointLight") then scene.lamps[l] = l.Brightness end end
+		end
+		for l, b in pairs(scene.lamps) do l.Brightness = b * (1 - 0.92 * dimK) end
+	end
+	if not curtain then
+		curtain = Instance.new("Part")
+		curtain.Name, curtain.Anchored, curtain.CanCollide, curtain.CanQuery, curtain.CanTouch, curtain.CastShadow = "HallCurtain", true, false, false, false, false
+		curtain.Size, curtain.Transparency = V3(260, 100, 0.2), 1
+		curtain.CFrame = C(O + V3(0, 50, -17)) * CFrame.Angles(0, math.pi, 0) -- its front looks at the table
+		local g, f, fade = Instance.new("SurfaceGui"), Instance.new("Frame"), Instance.new("UIGradient")
+		g.Name, g.Face, g.SizingMode, g.CanvasSize, g.LightInfluence, g.MaxDistance = "Night", Enum.NormalId.Front, Enum.SurfaceGuiSizingMode.FixedSize, Vector2.new(260, 100), 0, 0
+		f.Name, f.Size, f.BorderSizePixel, f.BackgroundColor3 = "Dark", UDim2.fromScale(1, 1), 0, Color3.fromRGB(12, 7, 20)
+		fade.Rotation, fade.Transparency = 90, NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.95, 0), NumberSequenceKeypoint.new(0.995, 1), NumberSequenceKeypoint.new(1, 1) }) -- softer where it meets the floor
+		fade.Parent, f.Parent, g.Adornee, g.Parent = f, g, curtain, curtain
+	end
+	curtain.Night.Dark.BackgroundTransparency = 1 - 0.94 * dimK
+	curtain.Parent = dimK > 0 and workspace or nil
 end
 local function lightBack()
 	for _, w in ipairs(watch) do
@@ -131,6 +167,8 @@ function S.show(new)
 	yaw, spin, idle = -1.5, 0, 0
 	zoomTo, pitchTo = 1, new and new.pitch or 0.14
 	S.dragged = false
+	S.dim(0, 0.45)
+	near = 1
 	if new and scene then
 		local p = scene.def.puff
 		FX.burst(C(O + V3(0, TOP + 0.4, 0)), 22, { tex = p.tex, color = p.color, box = V3(new.wide * 1.5, 0.3, new.wide * 1.5), size = { { 0, 0.2 }, { 0.25, 0.7 }, { 1, 0 } }, life = { 0.5, 1 }, speed = { 4, 11 }, spread = 60, face = Enum.NormalId.Top, accel = V3(0, -8, 0), drag = 2, spin = { -120, 120 } })
@@ -179,6 +217,7 @@ local function step(dt)
 	for _, g in ipairs(lp.PlayerGui:GetChildren()) do -- some switch themselves on again
 		if g:IsA("ScreenGui") and g.Enabled and g ~= o.gui and not STAY[g.Name] then hidden[g] = true g.Enabled = false end
 	end
+	dimmer(dt)
 	holdLight()
 	exT += dt
 	fresh = min(1, fresh + dt / 0.55)
@@ -208,7 +247,7 @@ local function step(dt)
 	local tip = ex and ex.pitch or 0.14 -- seen from above the table itself needs more room
 	local goal = max((high / 2 * math.cos(tip) + wide * 1.15 * sin(tip) + 0.9) / (tan * freeH / size.Y), (wide * 1.12 + 0.4) / (tan * freeW / size.Y)) + wide * 0.5
 	local k = fresh == 1 and 1 - exp(-8 * dt) or 1 - exp(-14 * dt)
-	dist += (goal * zoom - dist) * k
+	dist += (goal * zoom * near - dist) * k
 	mid += (high * 0.5 - 0.5 - mid) * k
 	local shift = Vector2.new(((l + size.X - r) / 2 - size.X / 2) / (size.Y / 2) * tan, ((t + size.Y - b) / 2 - size.Y / 2) / (size.Y / 2) * tan)
 	side += (shift - side) * k
@@ -314,6 +353,9 @@ function S.close()
 	if FX.cam == view then FX.cam = nil end
 	if ex then ex.kill() ex = nil end
 	if scene then scene.folder.Parent = nil end
+	dimK, dimTo, near = 0, 0, 1
+	if scene and scene.lamps then for l, b in pairs(scene.lamps) do l.Brightness = b end end
+	if curtain then curtain.Parent = nil end
 	depth.Enabled = false
 	veil.BackgroundTransparency = 1
 	lightBack()

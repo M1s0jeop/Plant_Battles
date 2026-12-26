@@ -1,5 +1,5 @@
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -20,6 +20,9 @@ local MAX_RANGE = 120
 local DASH_SPEED = 80
 local PULL_SPEED = 140
 local DECISION_TIME = 3
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("vine_grapple")):Connect(Up.live(myself, "vine_grapple", COOLDOWN, function(v) COOLDOWN = v MAX_RANGE, DECISION_TIME = 120 * Up.dmg(myself, "vine_grapple"), 3 * Up.sp(myself, "vine_grapple") end))
 local lastUsed = -COOLDOWN
 
 local grappleState = {
@@ -83,24 +86,33 @@ local ringStroke = Instance.new("UIStroke"); ringStroke.Thickness = 2
 ringStroke.Transparency = 1; ringStroke.Parent = outerRing
 
 local function getCenterRay()
-    local vp = camera.ViewportSize
-    return camera:ViewportPointToRay(vp.X/2, vp.Y/2)
+    local from, way = UIS.ray(char, true)
+    return { Origin = from, Direction = way }
 end
 
-RunService.RenderStepped:Connect(function()
+local crossRay = RaycastParams.new()
+crossRay.FilterDescendantsInstances = {char}; crossRay.FilterType = Enum.RaycastFilterType.Exclude
+local crossWait, crossLook = 0, nil
+RunService.RenderStepped:Connect(function(dt)
     if crossGui then crossGui.Enabled = not player:GetAttribute("InScene") and not player:GetAttribute("InHall") end -- not over a boss film or in the skin hall
+    crossWait += dt
+    if crossWait < 0.03 or not crossGui.Enabled then return end -- thirty looks a second, and new colours only when something changed
+    crossWait = 0
 
     local ray = getCenterRay()
-    local rp = RaycastParams.new()
-    rp.FilterDescendantsInstances = {char}; rp.FilterType = Enum.RaycastFilterType.Exclude
-    local res = workspace:Raycast(ray.Origin, ray.Direction * MAX_RANGE, rp)
+    local res = workspace:Raycast(ray.Origin, ray.Direction * MAX_RANGE, crossRay)
     if not res then
+        if crossLook == "none" then return end
+        crossLook = "none"
         hBar.BackgroundColor3 = Color3.fromRGB(255,60,60); vBar.BackgroundColor3 = Color3.fromRGB(255,60,60)
         dot.BackgroundColor3 = Color3.fromRGB(255,60,60); ringStroke.Transparency = 1; return
     end
     local hitModel = res.Instance:FindFirstAncestorOfClass("Model")
     local hitHum = hitModel and hitModel:FindFirstChildOfClass("Humanoid")
     local isEnemy = hitModel and hitModel ~= char and hitModel.Name ~= "Gardener" and hitHum and hitHum.Health > 0
+    local look = isEnemy and "enemy" or "near"
+    if crossLook == look then return end
+    crossLook = look
     if isEnemy then
         hBar.BackgroundColor3 = Color3.fromRGB(255,220,0); vBar.BackgroundColor3 = Color3.fromRGB(255,220,0)
         dot.BackgroundColor3 = Color3.fromRGB(255,220,0)
@@ -154,10 +166,10 @@ local function safeDash(startPos, endPos, speed, onDone)
     end)
 end
 
-RunService.Heartbeat:Connect(function()
-    _G.AbilityCooldowns = _G.AbilityCooldowns or {}
-    _G.AbilityCooldowns["vine_grapple"] = { lastUsed = lastUsed, cd = COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns["vine_grapple"] = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 
 UIS.InputBegan:Connect(function(input, processed)
     if processed then return end

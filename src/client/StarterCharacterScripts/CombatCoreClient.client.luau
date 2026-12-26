@@ -1,8 +1,8 @@
--- CombatCoreClient: Obsidian Botanical Glass Combat HUD + M1 4-hit combo, Dash (C), Block/Parry (V),
+-- CombatCoreClient: combat HUD, the mouse button for the main weapon (WeaponMoves), Dash (C) and Block/Parry (V) (GuardMoves),
 -- Delayed-Trail Health Bar, Tactile Keycap Strip, Floating Damage Numbers, Camera Shake & Combo Counter.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -21,6 +21,9 @@ local CombatAction = Abilities:WaitForChild("CombatAction")
 local CombatEvent = Abilities:WaitForChild("CombatEvent")
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local Coco = require(RS:WaitForChild("CocoMoves"))
+local Weapons = require(RS:WaitForChild("WeaponMoves"))
+local Guard = require(RS:WaitForChild("GuardMoves"))
+local FX = require(RS:WaitForChild("BossFX"))
 local P = UI.Palette
 
 pcall(function()
@@ -30,10 +33,6 @@ end)
 local COMBO_WINDOW = 3.2
 local DASH_SPEED = 78
 local DASH_DURATION = 0.20
-
--- Joint cache so overlapping M1 swings never drift R6/R15 resting C0
-local restingJointC0 = setmetatable({}, { __mode = "k" })
-local jointToken = setmetatable({}, { __mode = "k" })
 
 local blocking = false
 local dashLastUsed = -10
@@ -75,6 +74,8 @@ local function isBusyAimingOrPlacing()
 end
 
 local function getFlatLookDir()
+	local there = UIS.flat(char, 22) -- on a phone: at the enemy next to you
+	if there then return there end
 	local look = camera and camera.CFrame.LookVector or root.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	if flat.Magnitude < 0.01 then
@@ -90,7 +91,7 @@ local function getDashDir()
 			return flat.Unit
 		end
 	end
-	return getFlatLookDir()
+	return UIS.touch() and (root.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit or getFlatLookDir()
 end
 
 -- ============================================================
@@ -270,7 +271,7 @@ char:GetAttributeChangedSignal("FlytrapForm"):Connect(function()
 	if on == trapped then return end
 	trapped = on
 	TweenService:Create(hpBarFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = on and UDim2.new(0, 560, 0, 29) or UDim2.new(0, 444, 0, 24),
+		Size = UIS.touch() and UDim2.new(0, on and 350 or 300, 0, on and 28 or 24) or on and UDim2.new(0, 560, 0, 29) or UDim2.new(0, 444, 0, 24),
 	}):Play()
 	TweenService:Create(hpLabel, TweenInfo.new(0.3), { TextSize = on and 19 or 15 }):Play()
 	heartImg.Image = on and UI.AbilityIcons.flytrap or UI.Icons.heart
@@ -378,10 +379,19 @@ local activeSettings = UI.getSettings()
 local function applyCombatSettings(s)
 	activeSettings = s
 	combatScale.Scale = s.hudScale
-	controlsStrip.Visible = s.showCombatHints
-	postureBg.Position = UDim2.new(0.5, 0, 1, s.showCombatHints and -195 or -163)
+	local phone = UIS.touch()
+	controlsStrip.Visible = s.showCombatHints and not phone
+	postureBg.Position = UDim2.new(0.5, 0, 1, phone and -57 or s.showCombatHints and -195 or -163)
+	hpBarFrame.Position = UDim2.new(0.5, 0, 1, phone and -25 or -131) -- the mana bar is below it (SprintClient)
+	if not trapped then hpBarFrame.Size = UDim2.new(0, phone and 300 or 444, 0, 24) end
+	if phone then -- between the thumbstick and the buttons
+		local k = UIS.screen()
+		combatScale.Scale = 0.8 * k
+		combatCluster.Position = UDim2.new(0.5, -72 * k, 1, -5 * k)
+	else combatCluster.Position = UDim2.new(0.5, 0, 1, -10) end
 end
 applyCombatSettings(activeSettings)
+UIS.Changed:Connect(function() applyCombatSettings(activeSettings) end)
 local settingsConn = UI.onSettingsChanged(applyCombatSettings)
 
 -- Bold Cartoon Combo Counter (middle-right)
@@ -389,7 +399,15 @@ local comboCard = Instance.new("Frame", juiceGui)
 comboCard.Name = "ComboCounter"
 comboCard.Size = UDim2.new(0, 236, 0, 90)
 comboCard.AnchorPoint = Vector2.new(1, 0.5)
-comboCard.Position = UDim2.new(1, -22, 0.44, 0)
+local comboSize = Instance.new("UIScale", comboCard)
+local function placeCombo() -- left of the WEAPONS and SKINS buttons
+	local k = UIS.touch() and UIS.screen() or nil
+	comboSize.Scale = k and 0.5 * k or 1
+	comboCard.Position = UDim2.new(1, -(localPlayer:GetAttribute("SideWidth") or 88), k and 0 or 0.44, k and 148 * k or 0)
+end
+placeCombo()
+UIS.Changed:Connect(placeCombo)
+local comboConn = localPlayer:GetAttributeChangedSignal("SideWidth"):Connect(placeCombo)
 comboCard.BackgroundColor3 = P.ForestWell
 comboCard.BorderSizePixel = 0
 comboCard.Visible = false
@@ -489,343 +507,24 @@ local function spawnLocalPopup(worldPos, text, color, scaleSize, driftY)
 	Debris:AddItem(anchor, 0.8)
 end
 
-local function tweenJoint(joint, targetOffset, inTime, holdTime, outTime)
-	if not joint or not joint:IsA("Motor6D") then return end
-	local orig = restingJointC0[joint]
-	if not orig then
-		orig = joint.C0
-		restingJointC0[joint] = orig
-	end
-	local tok = (jointToken[joint] or 0) + 1
-	jointToken[joint] = tok
-
-	TweenService:Create(joint, TweenInfo.new(inTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		C0 = orig * targetOffset,
-	}):Play()
-	task.delay(inTime + holdTime, function()
-		if joint.Parent and jointToken[joint] == tok then
-			TweenService:Create(joint, TweenInfo.new(outTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				C0 = orig,
-			}):Play()
-		end
-	end)
+local function spawnHitSparks(pos, color, strong) -- somebody was hit by something
+	FX.flare(pos, color, strong and 5 or 3, 0.14)
+	FX.burst(pos, strong and 8 or 4, { tex = "glow", color = { color, Color3.new(1, 1, 1) }, size = { { 0, strong and 0.5 or 0.34 }, { 1, 0 } }, life = { 0.18, 0.4 }, speed = { 8, strong and 26 or 18 }, drag = 5, accel = Vector3.new(0, -20, 0), glow = 3 })
 end
 
--- Unified R15 + R6 joint lookup so full-body animations work on every Roblox avatar rig
-local function getRigJoints(targetChar)
-	local j = {}
-	if not targetChar then return j end
-	local lowerTorso = targetChar:FindFirstChild("LowerTorso")
-	local upperTorso = targetChar:FindFirstChild("UpperTorso")
-	local torso = targetChar:FindFirstChild("Torso")
-	local head = targetChar:FindFirstChild("Head")
-
-	if upperTorso and lowerTorso then
-		-- R15 rig
-		j.isR15 = true
-		j.Root = lowerTorso:FindFirstChild("Root")
-		j.Waist = upperTorso:FindFirstChild("Waist")
-		j.Neck = head and head:FindFirstChild("Neck")
-		local rUpper = targetChar:FindFirstChild("RightUpperArm")
-		local lUpper = targetChar:FindFirstChild("LeftUpperArm")
-		local rLower = targetChar:FindFirstChild("RightLowerArm")
-		local lLower = targetChar:FindFirstChild("LeftLowerArm")
-		j.RightShoulder = rUpper and rUpper:FindFirstChild("RightShoulder")
-		j.LeftShoulder = lUpper and lUpper:FindFirstChild("LeftShoulder")
-		j.RightElbow = rLower and rLower:FindFirstChild("RightElbow")
-		j.LeftElbow = lLower and lLower:FindFirstChild("LeftElbow")
-	elseif torso then
-		-- R6 rig
-		j.isR15 = false
-		local hrp = targetChar:FindFirstChild("HumanoidRootPart")
-		j.Root = hrp and hrp:FindFirstChild("RootJoint")
-		j.Neck = torso:FindFirstChild("Neck")
-		j.RightShoulder = torso:FindFirstChild("Right Shoulder")
-		j.LeftShoulder = torso:FindFirstChild("Left Shoulder")
-	end
-	return j
-end
-
-local function holdJointPose(joint, offset, blendTime)
-	if not joint or not joint:IsA("Motor6D") then return end
-	local orig = restingJointC0[joint]
-	if not orig then
-		orig = joint.C0
-		restingJointC0[joint] = orig
-	end
-	jointToken[joint] = (jointToken[joint] or 0) + 1
-	TweenService:Create(joint, TweenInfo.new(blendTime or 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		C0 = orig * (offset or CFrame.new()),
-	}):Play()
-end
-
--- Two-phase Astra-style strike pose: anticipation windup -> explosive snap -> smooth recovery
-local function playPoseKeyframes(joint, windCF, strikeCF, windT, strikeT, holdT, recT)
-	if not joint or not joint:IsA("Motor6D") then return end
-	local orig = restingJointC0[joint]
-	if not orig then
-		orig = joint.C0
-		restingJointC0[joint] = orig
-	end
-	local tok = (jointToken[joint] or 0) + 1
-	jointToken[joint] = tok
-
-	TweenService:Create(joint, TweenInfo.new(windT, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		C0 = orig * windCF,
-	}):Play()
-	task.delay(windT, function()
-		if not joint.Parent or jointToken[joint] ~= tok then return end
-		TweenService:Create(joint, TweenInfo.new(strikeT, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-			C0 = orig * strikeCF,
-		}):Play()
-		task.delay(strikeT + holdT, function()
-			if not joint.Parent or jointToken[joint] ~= tok then return end
-			TweenService:Create(joint, TweenInfo.new(recT, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				C0 = orig,
-			}):Play()
-		end)
-	end)
-end
-
-local function setGuardStance(targetChar, active)
-	local j = getRigJoints(targetChar)
-	if active then
-		if j.isR15 then
-			holdJointPose(j.Waist, CFrame.Angles(math.rad(-10), math.rad(16), 0), 0.10)
-			holdJointPose(j.RightShoulder, CFrame.Angles(math.rad(68), math.rad(-28), math.rad(-22)), 0.10)
-			holdJointPose(j.LeftShoulder, CFrame.Angles(math.rad(64), math.rad(28), math.rad(22)), 0.10)
-			holdJointPose(j.RightElbow, CFrame.Angles(math.rad(48), 0, 0), 0.10)
-			holdJointPose(j.LeftElbow, CFrame.Angles(math.rad(48), 0, 0), 0.10)
-		else
-			holdJointPose(j.RightShoulder, CFrame.Angles(math.rad(12), math.rad(55), math.rad(82)), 0.10)
-			holdJointPose(j.LeftShoulder, CFrame.Angles(math.rad(12), math.rad(-55), math.rad(-82)), 0.10)
-		end
-	else
-		for _, jObj in pairs(j) do
-			if typeof(jObj) == "Instance" and jObj:IsA("Motor6D") then
-				holdJointPose(jObj, CFrame.new(), 0.14)
-			end
-		end
-	end
-end
-
-local function spawnHitSparks(worldPos, color, isCrit, isHeavy)
-	local count = isCrit and 6 or (isHeavy and 4 or 2)
-	local scale = isCrit and 1.45 or (isHeavy and 1.1 or 0.78)
-	for i = 1, count do
-		local angZ = (i % 2 == 0) and 40 or -40
-		local bar = Instance.new("Part")
-		bar.Name = "CombatHitSpark"
-		bar.Size = Vector3.new(0.14 * scale, 2.0 * scale, 0.14 * scale)
-		bar.Color = (i % 2 == 0) and color or Color3.new(1, 1, 1)
-		bar.Material = Enum.Material.Neon
-		bar.Transparency = 0.05
-		bar.Anchored = true
-		bar.CanCollide = false
-		bar.CanQuery = false
-		bar.CastShadow = false
-		bar.CFrame = CFrame.new(worldPos + Vector3.new(0, 0.3, 0)) * CFrame.Angles(math.random() * 1.2 - 0.6, math.random() * math.pi, math.rad(angZ))
-		bar.Parent = workspace
-		TweenService:Create(bar, TweenInfo.new(isCrit and 0.24 or 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.04, 4.4 * scale, 0.04),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(bar, 0.28)
-	end
-end
-
-local function spawnCrescentArc(baseCF, color, radius, tiltDeg, arcSpan, heavy)
-	local segCount = heavy and 9 or 7
-	local dur = heavy and 0.26 or 0.19
-	for i = 1, segCount do
-		local frac = (i - 1) / (segCount - 1)
-		local yaw = math.rad(-arcSpan * 0.5 + frac * arcSpan)
-		local taper = math.sin(frac * math.pi)
-		local len = (heavy and 2.5 or 1.85) * (0.45 + taper * 0.75)
-		local thick = (heavy and 0.32 or 0.22) * (0.4 + taper * 0.7)
-		local depth = (heavy and 1.3 or 0.95) * (0.45 + taper * 0.65)
-
-		local seg = Instance.new("Part")
-		seg.Name = "M1SlashSeg"
-		seg.Size = Vector3.new(len, thick, depth)
-		seg.Color = color
-		seg.Material = Enum.Material.Neon
-		seg.Transparency = 0.14
-		seg.Anchored = true
-		seg.CanCollide = false
-		seg.CanQuery = false
-		seg.CastShadow = false
-		local rotCF = baseCF * CFrame.Angles(0, 0, math.rad(tiltDeg)) * CFrame.Angles(0, yaw, 0)
-		seg.CFrame = rotCF * CFrame.new(0, 0, -radius * 0.66)
-		seg.Parent = workspace
-
-		TweenService:Create(seg, TweenInfo.new(dur, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-			CFrame = rotCF * CFrame.new(0, 0, -radius * 1.18),
-			Size = Vector3.new(len * 0.82, thick * 0.35, depth * 0.62),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(seg, dur + 0.04)
-
-		-- Bright white inner blade sheen
-		if i >= 2 and i <= segCount - 1 then
-			local core = Instance.new("Part")
-			core.Name = "M1SlashCore"
-			core.Size = Vector3.new(len * 0.85, thick * 0.52, depth * 0.42)
-			core.Color = Color3.new(1, 1, 1)
-			core.Material = Enum.Material.Neon
-			core.Transparency = 0.08
-			core.Anchored = true
-			core.CanCollide = false
-			core.CanQuery = false
-			core.CastShadow = false
-			core.CFrame = rotCF * CFrame.new(0, 0, -radius * 0.70)
-			core.Parent = workspace
-
-			TweenService:Create(core, TweenInfo.new(dur * 0.82, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-				CFrame = rotCF * CFrame.new(0, 0, -radius * 1.24),
-				Transparency = 1,
-			}):Play()
-			Debris:AddItem(core, dur + 0.03)
-		end
-	end
-end
-
-local function playSwingVFX(attackerChar, dir, step, plantCol, empowered)
-	if not attackerChar or not attackerChar.Parent then return end
-	local aRoot = attackerChar:FindFirstChild("HumanoidRootPart")
-	if not aRoot then return end
-
-	local j = getRigJoints(attackerChar)
-	local isHeavy = (step == 4 or empowered)
-
-	-- Full-body 4-hit choreography (R15 & R6)
-	if j.isR15 then
-		if step == 1 then
-			playPoseKeyframes(j.Waist, CFrame.Angles(0, math.rad(-26), 0), CFrame.Angles(math.rad(-8), math.rad(34), 0), 0.05, 0.07, 0.07, 0.16)
-			playPoseKeyframes(j.RightShoulder, CFrame.Angles(math.rad(65), math.rad(-35), math.rad(65)), CFrame.Angles(math.rad(78), math.rad(55), math.rad(-38)), 0.05, 0.07, 0.07, 0.16)
-			playPoseKeyframes(j.RightElbow, CFrame.Angles(math.rad(28), 0, 0), CFrame.Angles(math.rad(12), 0, 0), 0.05, 0.07, 0.07, 0.16)
-		elseif step == 2 then
-			playPoseKeyframes(j.Waist, CFrame.Angles(0, math.rad(28), 0), CFrame.Angles(math.rad(-10), math.rad(-36), 0), 0.05, 0.07, 0.07, 0.16)
-			playPoseKeyframes(j.LeftShoulder, CFrame.Angles(math.rad(72), math.rad(35), math.rad(-65)), CFrame.Angles(math.rad(82), math.rad(-58), math.rad(38)), 0.05, 0.07, 0.07, 0.16)
-			playPoseKeyframes(j.LeftElbow, CFrame.Angles(math.rad(28), 0, 0), CFrame.Angles(math.rad(12), 0, 0), 0.05, 0.07, 0.07, 0.16)
-		elseif step == 3 then
-			playPoseKeyframes(j.Waist, CFrame.Angles(math.rad(-14), 0, 0), CFrame.Angles(math.rad(16), 0, 0), 0.05, 0.08, 0.07, 0.17)
-			playPoseKeyframes(j.RightShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(24)), CFrame.Angles(math.rad(145), math.rad(-18), math.rad(-22)), 0.05, 0.08, 0.07, 0.17)
-			playPoseKeyframes(j.LeftShoulder, CFrame.Angles(math.rad(-18), 0, math.rad(-24)), CFrame.Angles(math.rad(145), math.rad(18), math.rad(22)), 0.05, 0.08, 0.07, 0.17)
-		else
-			playPoseKeyframes(j.Waist, CFrame.Angles(math.rad(18), math.rad(-32), 0), CFrame.Angles(math.rad(-26), math.rad(42), 0), 0.07, 0.09, 0.09, 0.22)
-			playPoseKeyframes(j.RightShoulder, CFrame.Angles(math.rad(162), 0, math.rad(22)), CFrame.Angles(math.rad(18), math.rad(22), math.rad(-18)), 0.07, 0.09, 0.09, 0.22)
-			playPoseKeyframes(j.LeftShoulder, CFrame.Angles(math.rad(154), 0, math.rad(-22)), CFrame.Angles(math.rad(20), math.rad(-22), math.rad(18)), 0.07, 0.09, 0.09, 0.22)
-		end
-	else
-		if step == 3 then
-			playPoseKeyframes(j.RightShoulder, CFrame.Angles(math.rad(-35), 0, math.rad(12)), CFrame.Angles(math.rad(-20), math.rad(75), math.rad(135)), 0.05, 0.08, 0.07, 0.17)
-			playPoseKeyframes(j.LeftShoulder, CFrame.Angles(math.rad(-35), 0, math.rad(-12)), CFrame.Angles(math.rad(-20), math.rad(-75), math.rad(-135)), 0.05, 0.08, 0.07, 0.17)
-		elseif step == 4 or empowered then
-			playPoseKeyframes(j.RightShoulder, CFrame.Angles(0, 0, math.rad(155)), CFrame.Angles(math.rad(-35), math.rad(78), math.rad(45)), 0.07, 0.09, 0.09, 0.22)
-			playPoseKeyframes(j.LeftShoulder, CFrame.Angles(0, 0, math.rad(-155)), CFrame.Angles(math.rad(-35), math.rad(-78), math.rad(-45)), 0.07, 0.09, 0.09, 0.22)
-		else
-			local isRight = (step % 2 == 1)
-			local sJoint = isRight and j.RightShoulder or j.LeftShoulder
-			local rotY = isRight and math.rad(75) or math.rad(-75)
-			local rotZ = isRight and math.rad(100) or math.rad(-100)
-			playPoseKeyframes(sJoint, CFrame.Angles(0, -rotY * 0.4, rotZ * 0.4), CFrame.Angles(math.rad(-20), rotY, rotZ), 0.05, 0.07, 0.07, 0.16)
-		end
-	end
-
-	local baseCF = CFrame.lookAt(aRoot.Position + dir * 1.4, aRoot.Position + dir * 6)
-	local tilt = (step == 1 and 18) or (step == 2 and -22) or (step == 3 and 78) or 8
-	local color = empowered and Color3.fromRGB(255, 220, 95) or (plantCol or Color3.fromRGB(72, 224, 138))
-	local arcRadius = isHeavy and 6.2 or 4.8
-
-	spawnCrescentArc(baseCF, color, arcRadius, tilt, isHeavy and 148 or 124, isHeavy)
-	if step == 3 then
-		spawnCrescentArc(baseCF, color, arcRadius * 0.95, -78, 118, false)
-	elseif isHeavy then
-		spawnCrescentArc(baseCF, Color3.fromRGB(255, 232, 128), arcRadius * 0.85, -24, 136, true)
-		local ring = Instance.new("Part")
-		ring.Name = "M1FinisherRing"
-		ring.Shape = Enum.PartType.Cylinder
-		ring.Size = Vector3.new(0.22, 2.2, 2.2)
-		ring.Color = color
-		ring.Material = Enum.Material.Neon
-		ring.Transparency = 0.2
-		ring.Anchored = true
-		ring.CanCollide = false
-		ring.CanQuery = false
-		ring.CastShadow = false
-		ring.CFrame = CFrame.new(aRoot.Position + dir * 3.0 - Vector3.new(0, 2.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
-		ring.Parent = workspace
-		TweenService:Create(ring, TweenInfo.new(0.32, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.10, 14.5, 14.5),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(ring, 0.36)
-		if attackerChar == char then
-			local baseFOV = camera.FieldOfView
-			TweenService:Create(camera, TweenInfo.new(0.06), { FieldOfView = math.clamp(baseFOV + 3.5, 65, 92) }):Play()
-			task.delay(0.08, function()
-				TweenService:Create(camera, TweenInfo.new(0.18), { FieldOfView = baseFOV }):Play()
-			end)
-		end
-	end
-end
-
-local function playDashParticles(targetChar, dir, plantCol)
-	local tRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-	if not tRoot then return end
-	local col = plantCol or Color3.fromRGB(72, 224, 138)
-
-	-- Dynamic forward dash lean
-	local j = getRigJoints(targetChar)
-	if j.isR15 and j.Waist then
-		tweenJoint(j.Waist, CFrame.Angles(math.rad(-28), 0, 0), 0.06, 0.14, 0.16)
-	elseif j.Root then
-		tweenJoint(j.Root, CFrame.Angles(math.rad(-20), 0, 0), 0.06, 0.14, 0.16)
-	end
-
-	-- Twin glowing wind rings bursting behind the dasher
-	for r = 1, 2 do
-		local ring = Instance.new("Part")
-		ring.Shape = Enum.PartType.Cylinder
-		ring.Size = Vector3.new(0.18, 2.2 + r * 0.6, 2.2 + r * 0.6)
-		ring.Color = (r == 1) and Color3.new(1, 1, 1) or col
-		ring.Material = Enum.Material.Neon
-		ring.Transparency = 0.22
-		ring.Anchored = true
-		ring.CanCollide = false
-		ring.CanQuery = false
-		ring.CastShadow = false
-		local rp = tRoot.Position - dir * (r * 1.4)
-		ring.CFrame = CFrame.lookAt(rp, rp + dir) * CFrame.Angles(0, math.rad(90), 0)
-		ring.Parent = workspace
-		TweenService:Create(ring, TweenInfo.new(0.28, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.08, 6.2 + r * 1.4, 6.2 + r * 1.4),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(ring, 0.32)
-	end
-
-	for i = 1, 10 do
-		local p = Instance.new("Part")
-		p.Size = Vector3.new(0.45, 0.12, 0.85)
-		p.Color = (i % 2 == 0) and Color3.fromRGB(255, 255, 255) or col
-		p.Material = Enum.Material.Neon
-		p.Transparency = 0.15
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CastShadow = false
-		local offset = Vector3.new(math.random(-20, 20) / 10, math.random(-15, 15) / 10, math.random(-20, 20) / 10)
-		p.CFrame = CFrame.lookAt(tRoot.Position + offset, tRoot.Position + offset + dir)
-		p.Parent = workspace
-		TweenService:Create(p, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = p.CFrame + (-dir * 4.2) + Vector3.new(0, 1.0, 0),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(p, 0.35)
-	end
-end
+local lastBlow = 0 -- when you last attacked
+local attack = Weapons.control(char, {
+	dir = getFlatLookDir,
+	color = getPrimaryPlantColor,
+	busy = function()
+		return blocking or hum.Health <= 0 or isBusyAimingOrPlacing() or char:GetAttribute("VineRooted") or char:GetAttribute("RubyRooted") or char:GetAttribute("WalnutStunned") or char:GetAttribute("CombatStunned")
+	end,
+	power = function() -- the strong blow after a perfect parry is used up
+		local on = tick() < parryEmpoweredUntil
+		parryEmpoweredUntil = 0
+		return on
+	end,
+})
 
 -- ============================================================
 -- INPUTS: LMB (M1), C (DASH), V (BLOCK / PERFECT PARRY)
@@ -836,8 +535,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	if hum.Health <= 0 or not char.Parent then return end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if isBusyAimingOrPlacing() then return end
-		CombatAction:FireServer("M1", getFlatLookDir(), getPrimaryPlantColor())
+		if not isBusyAimingOrPlacing() then attack.press() end -- hold it to go on
 	elseif char:GetAttribute("FlytrapForm") or char:GetAttribute("SunForm") or char:GetAttribute("CannonForm") then
 		return -- no arms and legs to dash and block with, or both hands on the cannon
 	elseif input.KeyCode == Enum.KeyCode.C then
@@ -845,33 +543,32 @@ UIS.InputBegan:Connect(function(input, gp)
 	elseif input.KeyCode == Enum.KeyCode.V then
 		if not blocking then
 			blocking = true
-			setGuardStance(char, true)
+			Guard.stand(char, true)
 			CombatAction:FireServer("BlockStart")
 		end
 	end
 end)
 
+local function letDown()
+	if not blocking then return end
+	blocking = false
+	Guard.stand(char, false)
+	CombatAction:FireServer("BlockEnd")
+end
 UIS.InputEnded:Connect(function(input)
-	if input.KeyCode == Enum.KeyCode.V and blocking then
-		blocking = false
-		setGuardStance(char, false)
-		CombatAction:FireServer("BlockEnd")
-	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then attack.release() end
+	if input.KeyCode == Enum.KeyCode.V then letDown() end
 end)
-
 UIS.WindowFocusReleased:Connect(function()
-	if blocking then
-		blocking = false
-		setGuardStance(char, false)
-		CombatAction:FireServer("BlockEnd")
-	end
+	attack.stop()
+	letDown()
 end)
 
 -- ============================================================
 -- SERVER EVENTS
 -- ============================================================
 
-CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
+CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f, g, h)
 	if evType == "DamagePopup" then
 		local pos, dmg, tier, attackerUserId, victimModel = a, b, c, d, e
 		local col = Color3.fromRGB(255, 255, 255)
@@ -896,7 +593,11 @@ CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
 			spawnLocalPopup(pos, text, col, sz, drift)
 		end
 		if tier ~= "DOT" then
-			spawnHitSparks(pos, col, tier == "CRIT", tier == "HEAVY")
+			if attackerUserId == localPlayer.UserId and tick() - lastBlow < 0.5 then
+				Weapons.hit(char, pos, tier ~= "NORMAL")
+			else
+				spawnHitSparks(pos, col, tier ~= "NORMAL")
+			end
 		end
 
 		if attackerUserId == localPlayer.UserId then
@@ -933,7 +634,18 @@ CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
 			triggerScreenFlash(Color3.fromRGB(240, 72, 92), 0.35, 0.25)
 		end
 	elseif evType == "M1VFX" then
-		if f then Coco.swing(a, b, c) else playSwingVFX(a, b, c, d, e) end -- f: Coconut Slam gloves are on
+		if a == char then lastBlow = tick() end
+		if f then Coco.swing(a, b, c) -- f: Coconut Slam gloves are on
+		elseif a ~= char then Weapons.swing(a, b, c, g, e, h) end -- your own swing was there the moment you clicked
+	elseif evType == "Shot" then
+		if b == char then lastBlow = tick() + 0.6 end
+		Weapons.shot(a, b, c, d, e, f)
+	elseif evType == "ShotEnd" then
+		Weapons.shotEnd(a, b, c, d)
+	elseif evType == "Wand" then
+		Weapons.wand(a, b)
+	elseif evType == "WandTick" then
+		Weapons.wandTick(a, b, c)
 	elseif evType == "DashConfirm" then
 		local dir, cd = a, b
 		dashLastUsed = tick()
@@ -956,7 +668,7 @@ CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
 			TweenService:Create(camera, TweenInfo.new(0.20), { FieldOfView = baseFOV }):Play()
 		end)
 	elseif evType == "DashVFX" then
-		playDashParticles(a, b, c)
+		Guard.dash(a, b)
 	elseif evType == "DodgeSuccess" then
 		spawnLocalPopup(a, "⚡ DODGE!", Color3.fromRGB(130, 245, 255), 40, 3.2)
 		if b == localPlayer.UserId then
@@ -964,16 +676,12 @@ CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
 		end
 	elseif evType == "ParrySuccess" then
 		spawnLocalPopup(a, "⚔️ PARRY!", Color3.fromRGB(255, 225, 95), 50, 4.0)
-		spawnHitSparks(a, Color3.fromRGB(255, 225, 95), true, true)
+		local who = b and Players:GetPlayerByUserId(b)
+		if who and who.Character then Guard.parry(who.Character) end
 		if b == localPlayer.UserId then
 			dashLastUsed = -10
 			cameraTrauma = math.min(1, cameraTrauma + 0.55)
 			triggerScreenFlash(Color3.fromRGB(255, 210, 80), 0.15, 0.35)
-			local j = getRigJoints(char)
-			if j.isR15 then
-				playPoseKeyframes(j.RightShoulder, CFrame.Angles(math.rad(68), math.rad(-28), math.rad(-22)), CFrame.Angles(math.rad(95), math.rad(15), math.rad(68)), 0.03, 0.06, 0.09, 0.18)
-				playPoseKeyframes(j.LeftShoulder, CFrame.Angles(math.rad(64), math.rad(28), math.rad(22)), CFrame.Angles(math.rad(95), math.rad(-15), math.rad(-68)), 0.03, 0.06, 0.09, 0.18)
-			end
 			local baseFOV = camera.FieldOfView
 			TweenService:Create(camera, TweenInfo.new(0.05), { FieldOfView = math.clamp(baseFOV + 4.5, 65, 92) }):Play()
 			task.delay(0.06, function()
@@ -984,10 +692,15 @@ CombatEvent.OnClientEvent:Connect(function(evType, a, b, c, d, e, f)
 		parryEmpoweredUntil = tick() + (a or 4.0)
 	elseif evType == "BlockHit" then
 		spawnLocalPopup(a, "🛡️ BLOCKED", Color3.fromRGB(150, 225, 165), 32, 2.5)
+		local who = b and Players:GetPlayerByUserId(b)
+		if who and who.Character then Guard.blocked(who.Character) end
 	elseif evType == "GuardBreak" then
 		spawnLocalPopup(a, "💔 GUARD BREAK!", Color3.fromRGB(240, 72, 92), 48, 3.8)
+		local who = b and Players:GetPlayerByUserId(b)
+		if who and who.Character then Guard.broken(who.Character) end
 		if b == localPlayer.UserId then
 			blocking = false
+			Guard.stand(char, false)
 			cameraTrauma = math.min(1, cameraTrauma + 0.85)
 			triggerScreenFlash(Color3.fromRGB(240, 60, 75), 0.1, 0.45)
 		end
@@ -1000,6 +713,27 @@ end)
 -- RENDER LOOP (CAMERA SHAKE + COMBO TIMER + CONTROLS CHIPS)
 -- ============================================================
 
+local fight = {} -- for the buttons on a phone (TouchClient)
+_G.Fight = fight
+-- writes only what is new: a changed label or colour lets the whole picture of the HUD be drawn again
+local wrote = {}
+local function word(chip, text, color)
+	if wrote[chip] == text and wrote[chip.label] == color then return end
+	wrote[chip], wrote[chip.label] = text, color
+	chip.label.Text, chip.label.TextColor3 = text, color
+end
+local function wide(chip, k)
+	if wrote[chip.fill] == k then return end
+	wrote[chip.fill] = k
+	chip.fill.Size = UDim2.new(k, 0, 1, 0)
+end
+local function face(chip, badge, top, bottom)
+	if wrote[chip.keyBadge] == top then return end
+	wrote[chip.keyBadge] = top
+	chip.keyBadge.BackgroundColor3 = badge
+	chip.faceGrad.Color = UI.toneSeq(top, bottom)
+end
+local STRONG, STRONG2, GUARD, GUARD2, PALEBLUE = Color3.fromRGB(108, 92, 42), Color3.fromRGB(68, 56, 22), Color3.fromRGB(48, 96, 126), Color3.fromRGB(30, 62, 84), Color3.fromRGB(165, 240, 255)
 RunService.RenderStepped:Connect(function(dt)
 	local now = tick()
 
@@ -1041,41 +775,36 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Update 3 chunky cartoon chips
 	local dashRem = math.max(0, dashCooldown - (now - dashLastUsed))
 	if dashRem > 0.05 then
-		dashChip.label.Text = string.format("DASH %.1fs", dashRem)
-		dashChip.label.TextColor3 = P.MutedText
-		dashChip.fill.Size = UDim2.new(1 - math.clamp(dashRem / dashCooldown, 0, 1), 0, 1, 0)
+		word(dashChip, string.format("DASH %.1fs", dashRem), P.MutedText)
+		wide(dashChip, 1 - math.clamp(dashRem / dashCooldown, 0, 1))
 	else
-		dashChip.label.Text = "DASH READY"
-		dashChip.label.TextColor3 = P.White
-		dashChip.fill.Size = UDim2.new(0, 0, 1, 0)
+		word(dashChip, "DASH READY", P.White)
+		wide(dashChip, 0)
 	end
 
+	attack.update()
+	local says, wait = attack.info()
+	fight.dash, fight.says, fight.wait, fight.strong, fight.block = dashRem / dashCooldown, says, wait, now < parryEmpoweredUntil, blocking
+	wide(attackChip, wait or 0)
 	if now < parryEmpoweredUntil then
-		attackChip.label.Text = "PARRY 1.5x"
-		attackChip.label.TextColor3 = P.GoldFace
-		attackChip.keyBadge.BackgroundColor3 = P.GoldFace
-		attackChip.faceGrad.Color = UI.toneSeq(Color3.fromRGB(108, 92, 42), Color3.fromRGB(68, 56, 22))
+		word(attackChip, "STRONG!", P.GoldFace)
+		face(attackChip, P.GoldFace, STRONG, STRONG2)
 	else
-		attackChip.label.Text = "COMBO"
-		attackChip.label.TextColor3 = P.White
-		attackChip.keyBadge.BackgroundColor3 = P.EmeraldFace
-		attackChip.faceGrad.Color = UI.toneSeq(P.ForestBodyTop, P.ForestBodyBot)
+		word(attackChip, says, P.White)
+		face(attackChip, P.EmeraldFace, P.ForestBodyTop, P.ForestBodyBot)
 	end
 
 	if blocking then
-		parryChip.label.Text = "BLOCKING"
-		parryChip.label.TextColor3 = Color3.fromRGB(165, 240, 255)
-		parryChip.keyBadge.BackgroundColor3 = P.SkyFace
-		parryChip.faceGrad.Color = UI.toneSeq(Color3.fromRGB(48, 96, 126), Color3.fromRGB(30, 62, 84))
+		word(parryChip, "BLOCKING", PALEBLUE)
+		face(parryChip, P.SkyFace, GUARD, GUARD2)
 	else
-		parryChip.label.Text = "PARRY / BLOCK"
-		parryChip.label.TextColor3 = P.White
-		parryChip.keyBadge.BackgroundColor3 = P.GoldFace
-		parryChip.faceGrad.Color = UI.toneSeq(P.ForestBodyTop, P.ForestBodyBot)
+		word(parryChip, "PARRY / BLOCK", P.White)
+		face(parryChip, P.GoldFace, P.ForestBodyTop, P.ForestBodyBot)
 	end
 end)
 
 hum.Died:Connect(function()
+	attack.stop()
 	if blocking then
 		blocking = false
 		CombatAction:FireServer("BlockEnd")
@@ -1085,6 +814,7 @@ end)
 char.AncestryChanged:Connect(function(_, parent)
 	if not parent then
 		if settingsConn then settingsConn:Disconnect() end
+		comboConn:Disconnect()
 		if blocking then
 			blocking = false
 			CombatAction:FireServer("BlockEnd")

@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Path = require(RS:WaitForChild("BananaPath"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local PeelThrow = Abilities:WaitForChild("PeelThrow")
@@ -31,7 +32,7 @@ local slipping = {} -- [humanoid] = true (debounce)
 local armed = {}    -- [id] = a peel on the ground
 local lastId = 0
 
-local function ragdollSlide(hum, root, dir)
+local function ragdollSlide(hum, root, dir, secs)
 	slipping[hum] = true
 	local origAutoRotate = hum.AutoRotate
 	local origPlatform = hum.PlatformStand
@@ -52,10 +53,10 @@ local function ragdollSlide(hum, root, dir)
 	slide.MaxForce = Vector3.new(1, 1, 1) * 5e4
 	slide.P = 2500
 	slide.Parent = root
-	Debris:AddItem(slide, SLIDE_TIME * 0.55)
-	Debris:AddItem(tumble, SLIDE_TIME)
+	Debris:AddItem(slide, secs * 0.55)
+	Debris:AddItem(tumble, secs)
 
-	task.delay(SLIDE_TIME, function()
+	task.delay(secs, function()
 		if hum and hum.Parent then
 			hum.PlatformStand = origPlatform
 			hum.AutoRotate = origAutoRotate
@@ -87,8 +88,8 @@ local function watch()
 					if dir.Magnitude < 3 then dir = e.root.CFrame.LookVector * Vector3.new(1, 0, 1) end
 					if dir.Magnitude < 0.01 then dir = p.dir end
 					dir = dir.Unit
-					e.hum:TakeDamage(p.damage)
-					if p.slip then p.slip(e) else ragdollSlide(e.hum, e.root, dir) end
+					e.hum:TakeDamage(p.damage * Up.dmg(p.char, "peel_trap"))
+					if p.slip then p.slip(e) else ragdollSlide(e.hum, e.root, dir, SLIDE_TIME * Up.sp(p.char, "peel_trap")) end
 					PeelSlip:FireAllClients(id, e.model, dir, p.pos)
 					break
 				end
@@ -134,6 +135,7 @@ end
 
 local function peelsOf(player)
 	local s, now = stock[player], os.clock()
+	local RECHARGE = RECHARGE * Up.cd(player, "peel_trap")
 	if not s then
 		s = { n = CHARGES, at = now }
 		stock[player] = s

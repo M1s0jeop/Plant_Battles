@@ -4,6 +4,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MushRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
 local Abilities = RS:WaitForChild("Abilities")
 local MushroomCloud, MushFX = Abilities:WaitForChild("MushroomCloud"), Abilities:WaitForChild("MushFX")
@@ -31,13 +32,14 @@ end
 local function poison(owner, center, shadow) -- everybody inside, once
 	local hit = {}
 	for _, e in ipairs(Combat.targets(owner, owner.Character)) do
-		if e.root.Name == "HumanoidRootPart" and inRing(e.root.Position, center) and Combat.hurt(e, owner, CLOUD.damage) then hit[#hit + 1] = e.model end
+		if e.root.Name == "HumanoidRootPart" and inRing(e.root.Position, center) and Combat.hurt(e, owner, CLOUD.damage * Up.dmg(owner, "mushroom_cloud")) then hit[#hit + 1] = e.model end
 	end
 	if #hit > 0 then MushFX:FireAllClients("cough", hit, shadow) end
 end
 
 local function open(owner, body, root, secs, shadow)
 	local id, center = Combat.id(), root.Position
+	secs *= Up.sp(owner, "mushroom_cloud")
 	active[owner] = active[owner] or {}
 	active[owner][id] = center
 	MushFX:FireAllClients("cloud", id, body, center, secs, shadow)
@@ -90,7 +92,7 @@ end
 
 MushroomCloud.OnServerEvent:Connect(function(player)
 	local now = os.clock()
-	if now - (lastUsed[player] or -99) < CLOUD.cooldown - 0.1 then return end
+	if now - (lastUsed[player] or -99) < CLOUD.cooldown * Up.cd(player, "mushroom_cloud") - 0.1 then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

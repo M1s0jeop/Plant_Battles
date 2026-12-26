@@ -151,13 +151,15 @@ local function plantExhibit(name, stage, skin)
 		tall[key] = { measure(m) }
 		if m ~= model then m:Destroy() end
 	end
-	local size = math.clamp(10 / tall[key][1], 0.6, 2.2) -- small plants stand closer
+	local size = math.clamp(10 / tall[key][1], 0.42, 2.2) -- small plants stand closer
 	model:ScaleTo(size)
 	local high, wide = measure(model)
 	model.Name, model.Parent = "HallPlant", workspace
 	local parts, rel, out = {}, {}, {}
 	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then parts[#parts + 1], rel[#rel + 1] = p, p.CFrame p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false end
+		if p:IsA("BasePart") then
+			Tags:RemoveTag(p, "PlantSway") -- the turntable moves it
+			parts[#parts + 1], rel[#rel + 1] = p, p.CFrame p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false end
 	end
 	return {
 		high = math.max(high, tall[key][1] * size * 0.55), wide = math.clamp(math.max(wide, tall[key][2] * size * 0.5), 2.6, 9),
@@ -215,6 +217,7 @@ end
 local uiSize = 1 -- the buttons compared with a normal screen
 local function px(n) return math.round(n * math.max(1, uiSize)) end -- limits of scaled text do not grow by themselves
 local sure -- the price has to be clicked twice
+local short -- there was not enough nectar for this one just now
 local function card(order, id, title, line, picture, face, lip, price)
 	local here = owns(plant)
 	local worn = here and (state.worn[plant] or false) == id
@@ -231,12 +234,15 @@ local function card(order, id, title, line, picture, face, lip, price)
 	l.TextScaled = true
 	Instance.new("UITextSizeConstraint", l).MaxTextSize = px(13)
 	local can = mine or jar() >= price
-	local words = not here and "NO SEED YET" or worn and "WEARING" or mine and "WEAR" or sure == plant .. id and "SURE?" or tostring(price)
-	local grey = not here or worn
-	local btn = UI.makeButton({ name = "Pick", parent = f, size = UDim2.fromOffset(150, 40), position = UDim2.fromOffset(102, 55), text = words, textSize = 17, maxTextSize = px(17), iconImage = not here and UI.Icons.lock or not mine and UI.Icons.nectar or worn and UI.Icons.check or nil, iconSize = 28,
+	local words = not here and "NO SEED YET" or worn and (trying and "WEARING" or "GO BACK") or mine and "WEAR" or sure == plant .. id and "SURE?" or short == plant .. id and not can and (price - jar()) .. " MORE" or tostring(price)
+	local grey = not here or worn and trying -- a look you wear while you try on another one: its button brings you back
+	local btn = UI.makeButton({ name = "Pick", parent = f, size = UDim2.fromOffset(150, 40), position = UDim2.fromOffset(102, 55), text = words, textSize = 17, maxTextSize = px(17), iconImage = not here and UI.Icons.lock or not mine and UI.Icons.nectar or worn and trying and UI.Icons.check or nil, iconSize = 28,
 		faceColor = grey and rgb(150, 158, 160) or mine and P.EmeraldFace or can and HONEY or rgb(168, 160, 150), lipColor = grey and rgb(96, 104, 108) or mine and P.EmeraldLip or can and HONEY2 or rgb(112, 104, 98), cornerRadius = 11, lipHeight = 4 })
 	btn.root.MouseButton1Click:Connect(function()
-		if worn then return end
+		if worn then
+			if look ~= id then look = id sound("tick") render() end
+			return
+		end
 		if not here then
 			sound("no")
 			pop(btn.root, 0.9)
@@ -244,11 +250,12 @@ local function card(order, id, title, line, picture, face, lip, price)
 			return
 		end
 		if mine then choose(id, btn.root) return end
-		if look ~= id then look = id show() end
+		look = id
 		if not can then
-			btn:setText((price - jar()) .. " MORE")
+			short = plant .. id
 			sound("no")
-			pop(btn.root, 0.9)
+			render()
+			task.delay(2.6, function() if short == plant .. id then short = nil if win.Enabled then render() end end end)
 			return
 		end
 		if sure == plant .. id then sure = nil choose(id, btn.root) return end
@@ -269,7 +276,7 @@ local function tile(order, picture, name, face, lip) -- one of the things of thi
 	local b = Instance.new("TextButton", tiles)
 	b.Name, b.Size, b.BackgroundTransparency, b.Text = name, UDim2.fromOffset(82, 82), 1, ""
 	b.Position = UDim2.fromOffset(order * 92 + (order > 0 and 22 or 4), on and 2 or 10)
-	local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and face or PANEL, on and lip or rgb(206, 184, 150), 16)
+	local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and face or face:Lerp(PANEL, 0.5), lip, 16)
 	icon(f, picture, 70)
 	if order > 0 then
 		local n = box(f, UDim2.fromOffset(24, 24), UDim2.new(1, -3, 0, 3), on and P.White or face, 12, Vector2.new(0.5, 0.5))
@@ -293,7 +300,7 @@ function render()
 		local on, here = name == plant, owns(name)
 		local b = Instance.new("TextButton", strip)
 		b.Name, b.BackgroundTransparency, b.Text, b.LayoutOrder = name, 1, "", i
-		local _, f = plate(b, UDim2.fromScale(1, 1), UDim2.new(), on and FACE or here and rgb(255, 255, 250) or rgb(226, 214, 190), on and LIP or rgb(206, 184, 150), 13)
+		local f = UI.rarityTile(b, Prog.PLANTS[name].rarity, on, not here)
 		local ic = icon(f, UI.PlantIcons[name], 50)
 		if not here then
 			if not on then ic.ImageTransparency = 0.4 end
@@ -316,8 +323,9 @@ function render()
 	card(1, false, "Original", "The way it grows in the wild.", UI.PlantIcons[plant], P.EmeraldFace, P.EmeraldLip, 0)
 	for i, s in ipairs(Skins.Skins[plant] or {}) do card(i + 1, s.id, s.name, s.line, UI.Holiday[SEASON[s.id]], s.face, s.lip, s.price) end
 	local ids = Prog.PLANTS[plant].abilities
-	tile(0, UI.PlantIcons[plant], "Plant", FACE, LIP)
-	for i, id in ipairs(ids) do tile(i, UI.AbilityIcons[id], id, FACE, LIP) end
+	local tint = UI.Rarity[Prog.PLANTS[plant].rarity]
+	tile(0, UI.PlantIcons[plant], "Plant", tint[1], tint[2])
+	for i, id in ipairs(ids) do tile(i, UI.AbilityIcons[id], id, tint[1], tint[2]) end
 	local about = thing > 0 and Exhibits.Info[ids[thing]] or { plant, skin and skin.line or "This is how it stands in your garden." }
 	infoName.Text, infoLine.Text = about[1], about[2]
 	infoLine.Size = UDim2.new(1, thing == 0 and -200 or -28, 0, 18)

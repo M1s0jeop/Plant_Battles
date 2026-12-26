@@ -1,5 +1,5 @@
 -- PuffMineClient: plants a mushroom mine where the mouse points. Three in stock, a new one every ten seconds.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MushRules"))
@@ -14,18 +14,22 @@ local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local function myKey()
 	for slot, id in pairs(_G.EquippedAbilities or {}) do if id == "puff_mine" then return KEYS[slot] end end
 end
+local COOLDOWN = MINE.recharge
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("puff_mine")):Connect(Up.live(myself, "puff_mine", COOLDOWN, function(v) COOLDOWN = v end))
 local function refill()
 	local now = tick()
-	while charges < MINE.charges and now - lastRegen >= MINE.recharge do
+	while charges < MINE.charges and now - lastRegen >= COOLDOWN do
 		charges += 1
-		lastRegen += MINE.recharge
+		lastRegen += COOLDOWN
 	end
 	if charges == MINE.charges then lastRegen = now end
 end
 RunService.Heartbeat:Connect(function()
 	refill()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns["puff_mine"] = { lastUsed = charges > 0 and -MINE.recharge or lastRegen, cd = MINE.recharge, charges = charges }
+	_G.AbilityCooldowns["puff_mine"] = { lastUsed = charges > 0 and -COOLDOWN or lastRegen, cd = COOLDOWN, charges = charges }
 end)
 UIS.InputBegan:Connect(function(input, processed)
 	if processed or input.KeyCode ~= myKey() then return end

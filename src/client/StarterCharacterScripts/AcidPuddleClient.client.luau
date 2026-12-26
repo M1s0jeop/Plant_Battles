@@ -1,6 +1,6 @@
 -- AcidPuddleClient: the key of Digestive Dissolve. First press: spit the acid where you aim. Second press: the trap snaps shut early.
 -- The rules are in AcidPuddleHandler, everything you see in TrapMoves.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local AcidSpit = RS:WaitForChild("Abilities"):WaitForChild("AcidSpit")
@@ -9,6 +9,9 @@ local Aim = require(RS:WaitForChild("BananaMoves")).aim
 
 local char = script.Parent
 local COOLDOWN, MAX_RANGE = 9, 70 -- like in AcidPuddleHandler
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("acid_puddle")):Connect(Up.live(myself, "acid_puddle", COOLDOWN, function(v) COOLDOWN = v end))
 local OPEN_FROM, OPEN_TO = 1, 6.45 -- between these moments after landing the key closes the trap
 local FLY_SPEED, FLY_MIN, FLY_MAX = 95, 0.32, 0.7
 local lastUsed, landsAt, closed = -COOLDOWN, 0, true

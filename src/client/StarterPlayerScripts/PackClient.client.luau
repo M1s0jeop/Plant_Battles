@@ -12,6 +12,7 @@ local SoundService = game:GetService("SoundService")
 
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local Prog = require(RS:WaitForChild("PlantProgression"))
+local Drawer = require(RS:WaitForChild("Drawer"))
 local P, rgb, V2 = UI.Palette, Color3.fromRGB, Vector2.new
 local player = Players.LocalPlayer
 local remotes = RS:WaitForChild("PackRemotes")
@@ -839,6 +840,7 @@ local badge
 local function showBadge()
 	local n = 0
 	for _, c in pairs(bag) do n += c end
+	Drawer.mark("Left", "packs", n)
 	local hud = player.PlayerGui:FindFirstChild("NatureHUD")
 	local side = hud and hud:FindFirstChild("Sidebar", true)
 	local btn = side and side:FindFirstChild("SeedsBtn")

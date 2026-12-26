@@ -1,6 +1,6 @@
 -- WatermelonMachinegunClient: the key for the Watermelon Minigun, where it points, and its kick: in the air every shot pushes you the other way.
 -- Shoot down and you hover up, which makes the Watermelon Slam afterwards harder. The rules are in WatermelonMachinegunHandler, the look in MelonMoves.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MelonRules"))
@@ -13,7 +13,11 @@ local char = script.Parent
 local root, hum = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Humanoid")
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local FLAT = Vector3.new(1, 0, 1)
-local lastUsed, gun = -Rules.GUN_COOLDOWN, nil
+local COOLDOWN = Rules.GUN_COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("watermelon_machinegun")):Connect(Up.live(myself, "watermelon_machinegun", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed, gun = -COOLDOWN, nil
 
 local function myKey()
 	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "watermelon_machinegun" then return KEYS[s] end end
@@ -21,7 +25,7 @@ local function myKey()
 end
 RunService.Heartbeat:Connect(function()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns.watermelon_machinegun = gun and { lastUsed = 0, cd = 0, stackText = "STOP" } or { lastUsed = lastUsed, cd = Rules.GUN_COOLDOWN }
+	_G.AbilityCooldowns.watermelon_machinegun = gun and { lastUsed = 0, cd = 0, stackText = "STOP" } or { lastUsed = lastUsed, cd = COOLDOWN }
 end)
 local function caught()
 	if root.Anchored or root:FindFirstChild("SwallowWeld") then return true end
@@ -61,7 +65,7 @@ local function start()
 	G.conn = RunService.PreSimulation:Connect(function(dt)
 		G.t += dt
 		if hum.Health <= 0 or not root.Parent then stop(false) return end
-		if G.t > Rules.GUN_TIME or caught() or root:FindFirstChild("MelonSlam") then stop(true) return end
+		if G.t > Rules.GUN_TIME * Up.sp(myself, "watermelon_machinegun") or caught() or root:FindFirstChild("MelonSlam") then stop(true) return end
 		G.dir = aim()
 		if G.t - G.sent > 1 / 20 then
 			G.sent = G.t
@@ -86,7 +90,7 @@ UIS.InputBegan:Connect(function(input, processed)
 	if processed or input.KeyCode ~= myKey() then return end
 	if gun then
 		if gun.t > 0.3 then stop(true) end
-	elseif tick() - lastUsed >= Rules.GUN_COOLDOWN and hum.Health > 0 and not caught() and not root:FindFirstChild("MelonSlam") then
+	elseif tick() - lastUsed >= COOLDOWN and hum.Health > 0 and not caught() and not root:FindFirstChild("MelonSlam") then
 		start()
 	end
 end)

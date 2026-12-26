@@ -1,0 +1,15 @@
+h_jump 0.77
+h_run 1.89
+h_cheer 3.01
+h_cast 4.13
+h_punch 5.26
+h_jsword2 6.38
+h_jstinger 7.52
+h_showmaul 8.64
+h_showwand 9.76
+h_showkat 10.88
+h_twins 12.01
+e_gold 13.14
+e_mead 14.26
+e_speck 15.40
+x_mach 16.51

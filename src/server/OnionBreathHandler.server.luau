@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Abilities = RS:WaitForChild("Abilities")
 local OnionBreath = Abilities:WaitForChild("OnionBreath")
@@ -45,7 +46,7 @@ local function refreshSlow(hum)
 end
 
 local function dropPuff(center, caster, casterChar)
-	table.insert(puffs, { center = center, spawnTime = tick(), casterChar = casterChar, userId = caster.UserId })
+	table.insert(puffs, { center = center, spawnTime = tick(), casterChar = casterChar, userId = caster.UserId, damage = DAMAGE_PER_TICK * Up.dmg(caster, "onion_breath") })
 	OnionFX:FireAllClients("cloud", center, PUFF_RADIUS, PUFF_LIFETIME)
 end
 
@@ -75,7 +76,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if p.casterChar ~= model and math.abs(root.Position.Y - p.center.Y) <= PUFF_VERT and horizontalDist(root.Position, p.center) <= PUFF_RADIUS then
 				model:SetAttribute("LastHitByUserId", p.userId)
 				model:SetAttribute("LastHitAt", now)
-				hum:TakeDamage(DAMAGE_PER_TICK)
+				hum:TakeDamage(p.damage)
 				refreshSlow(hum)
 				choking[#choking + 1] = model
 				local plr = Players:GetPlayerFromCharacter(model)
@@ -89,13 +90,14 @@ end)
 
 OnionBreath.OnServerEvent:Connect(function(caster)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "onion_breath") - 0.1 then return end
 	local char = caster.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or not char:FindFirstChild("HumanoidRootPart") then return end
 
 	lastUsed[caster] = now
-	OnionFX:FireAllClients("breath", char, BREATH_DURATION)
+	local long = BREATH_DURATION * Up.sp(caster, "onion_breath")
+	OnionFX:FireAllClients("breath", char, long)
 
 	local lastPos, lastDrop = nil, 0
 	local function groundedPos()
@@ -115,7 +117,7 @@ OnionBreath.OnServerEvent:Connect(function(caster)
 
 	local first = groundedPos() -- always one right away, so standing still still reeks
 	if first then drop(first) end
-	while tick() - now < BREATH_DURATION do
+	while tick() - now < long do
 		task.wait(DROP_INTERVAL)
 		local c = caster.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")

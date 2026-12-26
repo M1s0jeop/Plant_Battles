@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("SunRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Path = require(RS:WaitForChild("BananaPath"))
 local Abilities = RS:WaitForChild("Abilities")
 local SunFX = Abilities:WaitForChild("SunFX")
@@ -78,7 +79,7 @@ local function finish(S)
 	shining[S.body] = nil
 	SunFX:FireAllClients("dim", S.body)
 	if S.shadow then return end
-	ready[S.owner] = os.clock() + Rules.SHINE_COOLDOWN
+	ready[S.owner] = os.clock() + Rules.SHINE_COOLDOWN * Up.cd(S.owner, "sunflower_flash")
 	local char, hum = S.char, S.hum
 	if not char.Parent then return end
 	char:SetAttribute("SunForm", nil)
@@ -101,9 +102,9 @@ local function look(S, dt) -- which creatures are staring?
 				if not m:GetAttribute("CombatInvuln") then
 					m:SetAttribute("LastHitByUserId", S.owner.UserId)
 					m:SetAttribute("LastHitAt", tick())
-					e.hum:TakeDamage(Rules.SHINE_DAMAGE)
+					e.hum:TakeDamage(Rules.SHINE_DAMAGE * Up.dmg(S.owner, "sunflower_flash"))
 				end
-				if e.hum.Health > 0 then daze(m, e.hum, e.root, m:GetAttribute("IsBoss") and Rules.DAZE_BOSS or Rules.DAZE) end
+				if e.hum.Health > 0 then daze(m, e.hum, e.root, (m:GetAttribute("IsBoss") and Rules.DAZE_BOSS or Rules.DAZE) * Up.sp(S.owner, "sunflower_flash")) end
 			end
 		end
 	end

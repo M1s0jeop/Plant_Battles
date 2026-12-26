@@ -3,7 +3,7 @@
 -- Release/tap throws Aril Volley. Recast within 6.5s to perform Crimson Recall!
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -19,6 +19,9 @@ local Moves = require(RS:WaitForChild("PomMoves"))
 
 local ABILITY_ID = "ruby_rip"
 local COOLDOWN = 11.0
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("ruby_rip")):Connect(Up.live(myself, "ruby_rip", COOLDOWN, function(v) COOLDOWN = v end))
 local MAX_RANGE = 54.0
 local RECALL_ARM_DELAY = 0.26
 
@@ -73,8 +76,8 @@ local function computeAimPoint()
 	local r = char:FindFirstChild("HumanoidRootPart") or root
 	local startPos = r and r.Position or Vector3.new(0, 3, 0)
 
-	local vp = camera.ViewportSize
-	local camRay = camera:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+	local from, way = UIS.ray(char, not UIS.touch())
+	local camRay = { Origin = from, Direction = way }
 
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude

@@ -208,6 +208,7 @@ end
 local function visible(b, f, root)
 	local char = root.Parent
 	if f:IsA("Player") and char:GetAttribute("PvPSafe") then return false end
+	if f:IsA("Player") and _G.RushAt and ((root.Position - _G.RushAt) * V3(1, 0, 1)).Magnitude < 45 then return false end -- busy with a mob rush, that is enough
 	if char:FindFirstChildOfClass("ForceField") or char:GetAttribute("RoseVeil") then return false end
 	local grass = char:GetAttribute("InBrush")
 	if grass and grass ~= b.model:GetAttribute("InBrush") and (root.Position - b.root.Position).Magnitude > 12
@@ -226,9 +227,10 @@ local function chooseTarget(b)
 			local n = B.pollenOf(f)
 			local isPlayer = f:IsA("Player")
 			local limit = (isPlayer and n < 5 and hum.Health < 60) and 0 or MAX_ON_ONE -- leave a struggling newcomer alone
-			local reach = 48 + math.min(n, 60) * 0.7
+			local egg = isPlayer and f:GetAttribute("CarryEgg") and 1 or 0 -- they want it too, they just cannot carry it
+			local reach = 48 + math.min(n, 60) * 0.7 + egg * 35
 			if d < reach and (chasing[f] or 0) < limit then
-				local s = d - n * 0.5 + hum.Health * 0.1 - (isPlayer and 10 or 0) - (b.target == f and 14 or 0)
+				local s = d - n * 0.5 + hum.Health * 0.1 - (isPlayer and 10 or 0) - (b.target == f and 14 or 0) - egg * 25
 				if not score or s < score then best, score = f, s end
 			end
 		end
@@ -262,11 +264,16 @@ local function chooseGoal(b)
 		b.goal = not b.target and Bloom.HEART + V3(math.cos(a) * 12, 0, math.sin(a) * 12) or nil
 		return
 	end
+	if b.id % 2 == 0 and B.skyEgg and not low and not b.target and (B.skyEgg - b.root.Position).Magnitude < 220 then -- some of them wait below the egg from the sky
+		local a = os.clock() * 0.3 + b.id * 1.6
+		b.goal = B.skyEgg + V3(math.cos(a) * 11, 0, math.sin(a) * 11)
+		return
+	end
 	-- pollen lying close by
 	local best, bd
 	for _, o in pairs(B.orbs) do
 		local d = (o.pos - b.root.Position).Magnitude
-		if d < (b.target and 16 or 44) and (not bd or d < bd) then best, bd = o.pos, d end
+		if not o.nectar and d < (b.target and 16 or 44) and (not bd or d < bd) then best, bd = o.pos, d end
 	end
 	if best then b.goal = best return end
 	if b.target then b.goal = nil return end

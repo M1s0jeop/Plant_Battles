@@ -1,6 +1,6 @@
 -- OnionMeditationClient: the key for Onion Meditation. The onion closes around you at once on your own screen; the rules are in
 -- OnionMeditationHandler, the look in OnionMoves. While you meditate the view comes a little closer and jumping is off.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -10,16 +10,19 @@ local OnionMeditation = RS:WaitForChild("Abilities"):WaitForChild("OnionMeditati
 local character = script.Parent
 local camera = workspace.CurrentCamera
 local COOLDOWN, TIME, RADIUS, HEIGHT = 18, 5, 20, 24 -- as in OnionMeditationHandler
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("onion_meditation")):Connect(Up.live(myself, "onion_meditation", COOLDOWN, function(v) COOLDOWN = v end))
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local lastUsed = -COOLDOWN
 local function myKey()
 	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "onion_meditation" then return KEYS[s] end end
 	return nil
 end
-RunService.Heartbeat:Connect(function()
-	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns.onion_meditation = { lastUsed = lastUsed, cd = COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns.onion_meditation = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 UIS.InputBegan:Connect(function(input, processed)
 	if processed or input.KeyCode ~= myKey() or tick() - lastUsed < COOLDOWN then return end
 	local hum, root = character:FindFirstChildOfClass("Humanoid"), character:FindFirstChild("HumanoidRootPart")

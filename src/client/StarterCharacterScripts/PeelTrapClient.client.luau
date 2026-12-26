@@ -1,6 +1,6 @@
 -- PeelTrapClient: throw a banana peel trap to where the mouse points. Three peels; every 7 seconds one comes back.
 
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -12,6 +12,9 @@ local Moves = require(RS:WaitForChild("BananaMoves"))
 local Path = require(RS:WaitForChild("BananaPath"))
 
 local CHARGES, RECHARGE = Path.PEEL_CHARGES, Path.PEEL_RECHARGE
+local Up = require(RS:WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("peel_trap")):Connect(Up.live(myself, "peel_trap", RECHARGE, function(v) RECHARGE = v end))
 local BETWEEN = 0.35 -- the arm needs a moment
 local charges = CHARGES
 local lastRegen = tick()

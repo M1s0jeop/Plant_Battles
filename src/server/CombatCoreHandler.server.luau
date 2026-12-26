@@ -1,6 +1,6 @@
 -- CombatCoreHandler: Unified Combat Core & Juice Engine for Plant Battles.
 -- Provides:
---   • M1 4-Hit Plant-Infused Melee Combo (hits Players, Dummies, ActiveMobs & WalnutWalls)
+--   • The basic attack: the main weapon somebody holds (WeaponCombat, numbers in WeaponRules), or the coconut gloves
 --   • Directional Dash with 0.26s i-frames ("DodgeSuccess")
 --   • Block (65% DR + Posture meter + Guard Break) & Perfect Parry (0 dmg, reset CDs, Counter-Stagger, 4s 1.5x Empower)
 --   • Universal HealthChanged Hook: broadcasts floating DamagePopups, Hit-Flash Highlights & attacker attribution
@@ -12,6 +12,8 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
+local WeaponCombat = require(script.Parent:WaitForChild("WeaponCombat"))
 local GIANT = require(RS:WaitForChild("NutRules")).GIANT -- Walnut Helmet
 local Abilities = RS:WaitForChild("Abilities")
 local CombatAction = Abilities:WaitForChild("CombatAction")
@@ -19,6 +21,7 @@ local CombatEvent = Abilities:WaitForChild("CombatEvent")
 local CoconutFX = Abilities:WaitForChild("CoconutFX")
 
 -- ===== Config =====
+-- the coconut gloves (every other basic attack: WeaponRules)
 local M1_DAMAGES = { 8, 9, 11, 15 }
 local M1_RANGES = { 9.5, 9.5, 10.5, 11.5 }
 local M1_CONE_DOT = 0.25
@@ -80,8 +83,6 @@ local function getState(player)
 			blocking = false,
 			posture = 0,
 			savedWalkSpeed = 16,
-			shieldModel = nil,
-			shieldCore = nil,
 			lastDodgeAt = 0,
 			lastPostureSent = -1,
 			charConns = {},
@@ -133,28 +134,6 @@ local function grantTempDeadImmunity(hum, st, duration)
 			end
 		end)
 	end)
-end
-
-local function spawnShockRing(pos, maxDiameter, color, duration)
-	local ring = Instance.new("Part")
-	ring.Name = "CombatShockRing"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.28, 3.0, 3.0)
-	ring.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Color = color
-	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.2
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CastShadow = false
-	ring.Parent = fxFolder
-
-	TweenService:Create(ring, TweenInfo.new(duration or 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.1, maxDiameter, maxDiameter),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(ring, (duration or 0.3) + 0.05)
 end
 
 local function pulseHitFlash(model, tier)
@@ -234,69 +213,10 @@ local function applyCombatStun(model, duration, color)
 	end)
 end
 
-local function createBlockBuckler(char, isParry)
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return nil, nil end
-
-	local model = Instance.new("Model")
-	model.Name = "CombatGuardBuckler"
-
-	local core = Instance.new("Part")
-	core.Name = "GuardPlate"
-	core.Size = Vector3.new(3.4, 4.2, 0.28)
-	core.Color = isParry and Color3.fromRGB(115, 240, 255) or Color3.fromRGB(95, 200, 120)
-	core.Material = Enum.Material.ForceField
-	core.Transparency = 0.28
-	core.CanCollide = false
-	core.CanQuery = false
-	core.Massless = true
-	core.CastShadow = false
-	core.CFrame = root.CFrame * CFrame.new(0, 0.2, -2.0)
-	core.Parent = model
-
-	local wc = Instance.new("WeldConstraint")
-	wc.Part0 = root
-	wc.Part1 = core
-	wc.Parent = core
-
-	local rim = Instance.new("Part")
-	rim.Name = "GuardTrim"
-	rim.Size = Vector3.new(3.65, 4.45, 0.16)
-	rim.Color = isParry and Color3.fromRGB(255, 225, 115) or Color3.fromRGB(155, 115, 65)
-	rim.Material = Enum.Material.Neon
-	rim.Transparency = 0.55
-	rim.CanCollide = false
-	rim.CanQuery = false
-	rim.Massless = true
-	rim.CastShadow = false
-	rim.CFrame = root.CFrame * CFrame.new(0, 0.2, -2.02)
-	rim.Parent = model
-
-	local wc2 = Instance.new("WeldConstraint")
-	wc2.Part0 = root
-	wc2.Part1 = rim
-	wc2.Parent = rim
-
-	model.PrimaryPart = core
-	model.Parent = fxFolder
-	return model, core
-end
-
-local function destroyBuckler(st)
-	if st and st.shieldModel and st.shieldModel.Parent then
-		st.shieldModel:Destroy()
-	end
-	if st then
-		st.shieldModel = nil
-		st.shieldCore = nil
-	end
-end
-
 local function endBlock(player, st)
 	if not st then return end
 	st.blocking = false
 	st.parryWindowUntil = 0
-	destroyBuckler(st)
 	local char = player.Character
 	if char then
 		char:SetAttribute("CombatBlocking", nil)
@@ -410,11 +330,6 @@ local function watchHumanoidModel(model)
 				end
 			end)
 
-			if vst.shieldCore and vst.shieldCore.Parent then
-				vst.shieldCore.Color = Color3.fromRGB(255, 210, 75)
-			end
-
-			spawnShockRing(root.Position, PARRY_COUNTER_RADIUS * 2.0, Color3.fromRGB(120, 245, 255), 0.34)
 			CombatEvent:FireClient(victimPlayer, "PostureUpdate", vst.posture, true)
 			CombatEvent:FireClient(victimPlayer, "ParryReady", PARRY_EMPOWER_DUR)
 			CombatEvent:FireAllClients("ParrySuccess", root.Position, victimPlayer.UserId)
@@ -454,7 +369,6 @@ local function watchHumanoidModel(model)
 				vst.posture = 0
 				endBlock(victimPlayer, vst)
 				applyCombatStun(model, GUARD_BREAK_STUN, Color3.fromRGB(255, 70, 70))
-				spawnShockRing(root.Position, 14, Color3.fromRGB(255, 70, 70), 0.35)
 				CombatEvent:FireClient(victimPlayer, "PostureUpdate", 0, false)
 				CombatEvent:FireAllClients("GuardBreak", root.Position, victimPlayer.UserId)
 			end
@@ -472,7 +386,7 @@ local function watchHumanoidModel(model)
 		end
 		local tier = (drop >= 42 and "CRIT")
 			or (drop >= 22 and "HEAVY")
-			or (drop >= 7 and "NORMAL")
+			or ((drop >= 7 or tick() - (model:GetAttribute("BladeHit") or 0) < 0.05) and "NORMAL")
 			or "DOT"
 
 		if tier ~= "DOT" then
@@ -541,7 +455,13 @@ local function launch(entry, dir, height, fromY, drift)
 	end
 end
 
-local function handleM1(player, st, aimDir, accentColor)
+local function takeParry(char, st) -- uses up the strong hit after a perfect parry
+	if tick() >= (st.parryEmpoweredUntil or 0) then return false end
+	st.parryEmpoweredUntil = 0
+	char:SetAttribute("ParryEmpowered", nil)
+	return true
+end
+local function handleM1(player, st, aimDir, accentColor, extra)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -549,6 +469,18 @@ local function handleM1(player, st, aimDir, accentColor)
 	if st.blocking or isCCd(char) then return end
 
 	local now = tick()
+	local high = Up.dmg(player, "coconut_slam")
+	local coco = workspace:GetServerTimeNow() < (char:GetAttribute("CoconutFists") or 0)
+	if not coco then
+		local look = typeof(aimDir) == "Vector3" and aimDir * Vector3.new(1, 0, 1) or Vector3.zero
+		if look.Magnitude < 0.01 or look ~= look then look = root.CFrame.LookVector * Vector3.new(1, 0, 1) end
+		look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
+		WeaponCombat.attack(player, st, char, root, look, typeof(accentColor) == "Color3" and accentColor or Color3.fromRGB(120, 225, 115), extra, {
+			busy = function() return hum.Health <= 0 or st.blocking or isCCd(char) end,
+			power = function() return takeParry(char, st) end,
+		})
+		return
+	end
 	if now < st.m1CooldownUntil then return end
 
 	if now - st.lastM1At > M1_RESET_TIME or st.m1Step >= 4 then
@@ -569,11 +501,7 @@ local function handleM1(player, st, aimDir, accentColor)
 	end
 	dir = (dir.Magnitude > 0.01) and dir.Unit or Vector3.new(0, 0, -1)
 
-	local empowered = (now < (st.parryEmpoweredUntil or 0))
-	if empowered then
-		st.parryEmpoweredUntil = 0
-		char:SetAttribute("ParryEmpowered", nil)
-	end
+	local empowered = takeParry(char, st)
 
 	local baseDmg = M1_DAMAGES[st.m1Step] or 9
 	local dmg = empowered and math.round(baseDmg * EMPOWER_MULT) or baseDmg
@@ -581,11 +509,10 @@ local function handleM1(player, st, aimDir, accentColor)
 	local range = (M1_RANGES[st.m1Step] or 9.5) + (empowered and 1.8 or 0) + (giant and GIANT.reach or 0)
 	local plantCol = (typeof(accentColor) == "Color3") and accentColor or Color3.fromRGB(120, 225, 115)
 
-	local coco = workspace:GetServerTimeNow() < (char:GetAttribute("CoconutFists") or 0)
-	local reachUp = (coco and COCO_REACH_UP or 8.5) + (giant and GIANT.reach or 0)
+	local reachUp = COCO_REACH_UP + (giant and GIANT.reach or 0)
 	local thrown = {}
 
-	CombatEvent:FireAllClients("M1VFX", char, dir, st.m1Step, plantCol, empowered, coco)
+	CombatEvent:FireAllClients("M1VFX", char, dir, st.m1Step, plantCol, empowered, true)
 
 	for _, entry in ipairs(CombatTargets.getAll(char, true)) do
 		local delta = entry.root.Position - root.Position
@@ -600,13 +527,7 @@ local function handleM1(player, st, aimDir, accentColor)
 				local dodged = entry.model:GetAttribute("CombatInvuln") or entry.model:GetAttribute("CombatParryWindow")
 				entry.hum:TakeDamage(dmg)
 
-				if coco then
-					if not dodged then table.insert(thrown, entry) end
-				elseif st.m1Step == 4 or empowered then
-					entry.root.AssemblyLinearVelocity = dir * 34 + Vector3.new(0, 18, 0)
-				elseif st.m1Step == 3 then
-					entry.root.AssemblyLinearVelocity = dir * 12 + Vector3.new(0, 12, 0)
-				end
+				if not dodged then table.insert(thrown, entry) end
 			end
 		end
 	end
@@ -618,7 +539,7 @@ local function handleM1(player, st, aimDir, accentColor)
 		task.delay(0.07, function() -- when the glove arrives
 			CoconutFX:FireAllClients("hits", char, models, step)
 			for _, entry in ipairs(thrown) do
-				launch(entry, dir, step == 4 and COCO_FINISHER_HEIGHT or COCO_HEIGHT, fromY, step == 4 and 9 or 4)
+				launch(entry, dir, (step == 4 and COCO_FINISHER_HEIGHT or COCO_HEIGHT) * high, fromY, step == 4 and 9 or 4)
 			end
 		end)
 	end
@@ -685,27 +606,21 @@ local function handleBlockStart(player, st)
 		grantTempDeadImmunity(hum, st, PARRY_WINDOW)
 	end
 
-	destroyBuckler(st)
-	local m, core = createBlockBuckler(char, openedParry)
-	st.shieldModel = m
-	st.shieldCore = core
-
-	if openedParry then
+	if openedParry then -- the aura around the body follows these attributes (GuardMoves)
 		task.delay(PARRY_WINDOW, function()
 			if char.Parent and tick() >= st.parryWindowUntil then
 				char:SetAttribute("CombatParryWindow", nil)
-			end
-			if core and core.Parent and st.blocking then
-				core.Color = Color3.fromRGB(95, 200, 120)
 			end
 		end)
 	end
 end
 
-CombatAction.OnServerEvent:Connect(function(player, action, arg1, arg2)
+CombatAction.OnServerEvent:Connect(function(player, action, arg1, arg2, arg3)
 	local st = getState(player)
 	if action == "M1" then
-		handleM1(player, st, arg1, arg2)
+		handleM1(player, st, arg1, arg2, arg3)
+	elseif action == "WandOff" then
+		WeaponCombat.wandOff(player)
 	elseif action == "Dash" then
 		handleDash(player, st, arg1, arg2)
 	elseif action == "BlockStart" then
@@ -762,7 +677,6 @@ Players.PlayerAdded:Connect(hookPlayer)
 Players.PlayerRemoving:Connect(function(player)
 	local st = playerStates[player]
 	if st then
-		destroyBuckler(st)
 		for _, c in ipairs(st.charConns) do c:Disconnect() end
 		playerStates[player] = nil
 	end

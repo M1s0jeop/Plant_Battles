@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Path = require(RS:WaitForChild("BananaPath"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local BananaSpawn = Abilities:WaitForChild("BananaSpawn")
@@ -37,7 +38,7 @@ local function hurt(pos, power, char)
 	for _, e in ipairs(CombatTargets.getAll(char)) do
 		local d = e.root.Position - pos
 		if d.Magnitude <= BURST_RADIUS + (e.model:GetAttribute("IsBoss") and 3 or 0) then
-			e.hum:TakeDamage(math.floor(BURST_MIN + (BURST_MAX - BURST_MIN) * power + 0.5))
+			e.hum:TakeDamage(math.floor(BURST_MIN + (BURST_MAX - BURST_MIN) * power + 0.5) * Up.dmg(char, "banana_surf"))
 			local out = d * Vector3.new(1, 0, 1)
 			knock(e.root, ((out.Magnitude > 0.1 and out.Unit or Vector3.xAxis) + Vector3.new(0, 1.4, 0)).Unit * 55)
 		end
@@ -84,7 +85,7 @@ BananaSpawn.OnServerEvent:Connect(function(player)
 	if not root or not hum or hum.Health <= 0 or rides[player] then return end
 	local now = os.clock()
 	if now < (readyAt[player] or 0) - 0.3 then return end
-	readyAt[player] = now + Path.RIDE_COOLDOWN
+	readyAt[player] = now + Path.RIDE_COOLDOWN * Up.cd(player, "banana_surf")
 	rides[player] = { char = char, root = root, hum = hum, start = now, last = root.Position, hit = {} }
 	BananaFX:FireAllClients("ride", char)
 end)
@@ -141,7 +142,7 @@ RunService.Heartbeat:Connect(function()
 			local k = math.clamp(d:Dot(way) / math.max(way:Dot(way), 0.01), 0, 1)
 			if (d - way * k).Magnitude > 3.6 + (e.model:GetAttribute("IsBoss") and 3 or 0) then continue end
 			R.hit[e.model] = now + RAM_AGAIN
-			e.hum:TakeDamage(RAM_DAMAGE)
+			e.hum:TakeDamage(RAM_DAMAGE * Up.dmg(player, "banana_surf"))
 			-- knocked to the side and slightly up
 			local right = Vector3.new(-look.Z, 0, look.X)
 			local side = d:Dot(right) < 0 and -right or right

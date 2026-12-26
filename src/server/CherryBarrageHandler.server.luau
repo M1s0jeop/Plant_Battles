@@ -4,6 +4,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Rules = require(RS:WaitForChild("TomatoRules"))
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local CherryBarrage = RS:WaitForChild("Abilities"):WaitForChild("CherryBarrage")
 local CHERRY = Rules.CHERRY
 local lastUsed = setmetatable({}, { __mode = "k" })
@@ -19,7 +20,7 @@ local function shoot(owner, body, root, target, i, ignore, shadow)
 	Combat.fly(owner, from, v, CHERRY, ignore, 0.34, function(pos, normal, e)
 		local shield = e ~= nil and e.model.Name:find("Walnut") ~= nil
 		Combat.tell("pop", id, pos, normal, e and e.model, shield, shadow)
-		if e and Combat.hurt(e, owner, shield and CHERRY.shred or CHERRY.damage) and not shield and not shadow then Combat.slow(e.hum, CHERRY.slow, CHERRY.slowTime) end
+		if e and Combat.hurt(e, owner, (shield and CHERRY.shred or CHERRY.damage) * Up.dmg(owner, "cherry_barrage")) and not shield and not shadow then Combat.slow(e.hum, CHERRY.slow, CHERRY.slowTime * Up.sp(owner, "cherry_barrage")) end
 	end)
 end
 local function barrage(owner, body, root, target, ignore, shadow)
@@ -38,7 +39,7 @@ _G.TomatoAPI.barrage = barrage
 
 CherryBarrage.OnServerEvent:Connect(function(player, target)
 	local now = os.clock()
-	if now - (lastUsed[player] or -99) < CHERRY.cooldown - 0.1 or not Combat.vector(target) then return end
+	if now - (lastUsed[player] or -99) < CHERRY.cooldown * Up.cd(player, "cherry_barrage") - 0.1 or not Combat.vector(target) then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

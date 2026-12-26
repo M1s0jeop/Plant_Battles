@@ -8,6 +8,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("MushRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
 local Abilities = RS:WaitForChild("Abilities")
 local SporeGuillotine, MushFX = Abilities:WaitForChild("SporeGuillotine"), Abilities:WaitForChild("MushFX")
@@ -24,7 +25,7 @@ end
 local function remove(G, c, silent)
 	G.caps[c.id] = nil
 	if not silent then tell("wilt", c.id) end
-	if G.growing and not next(G.caps) then ready(G, CHOP.cooldown) end
+	if G.growing and not next(G.caps) then ready(G, CHOP.cooldown * Up.cd(G.owner, "spore_guillotine")) end
 end
 
 ------------------------------------------------------------ who is caught
@@ -72,7 +73,7 @@ task.spawn(function()
 				c.age += dt
 				if not canCarry(c.e) or c.age > CHOP.life then remove(G, c) continue end
 				local fast = caught(c.e) or (_G.MushAPI and _G.MushAPI.inCloud and _G.MushAPI.inCloud(G.owner, c.e.root.Position))
-				c.grown += dt * (fast and CHOP.fast or 1)
+				c.grown += dt * (fast and CHOP.fast or 1) * Up.sp(G.owner, "spore_guillotine")
 				local stage = Rules.stage(c.grown)
 				if stage ~= c.stage then
 					c.stage = stage
@@ -86,7 +87,7 @@ end)
 ------------------------------------------------------------ the two presses
 local function slash(G, root)
 	G.busy = true
-	ready(G, CHOP.cooldown)
+	ready(G, CHOP.cooldown * Up.cd(G.owner, "spore_guillotine"))
 	tell("slash", G.body, G.shadow)
 	task.delay(CHOP.strike, function() -- when the axe comes down
 		G.busy = false
@@ -104,7 +105,7 @@ local function slash(G, root)
 			end
 		end
 		best = best or last
-		if best and Combat.hurt(best, G.owner, CHOP.slash) and canCarry(best) then
+		if best and Combat.hurt(best, G.owner, CHOP.slash * Up.dmg(G.owner, "spore_guillotine")) and canCarry(best) then
 			for _, c in pairs(G.caps) do if c.e.model == best.model and not c.cut then return end end -- carries one already
 			G.growing = true -- the cooldown waits for the blade
 			sprout(G, best)
@@ -128,14 +129,14 @@ local function chop(G, list)
 		c.cut, ids[i] = true, c.id
 		if not c.e.model:GetAttribute("IsBoss") then Combat.slow(c.e.hum, CHOP.hold, CHOP.fall + 0.1) end
 	end
-	if G.growing then ready(G, CHOP.cooldown) end
+	if G.growing then ready(G, CHOP.cooldown * Up.cd(G.owner, "spore_guillotine")) end
 	tell("chop", G.body, ids, G.shadow)
 	task.delay(CHOP.fall, function()
 		for _, c in ipairs(list) do
 			G.caps[c.id] = nil
 			if not G.owner.Parent then continue end
 			local alive = c.e.model.Parent ~= nil and c.e.hum.Health > 0
-			local hit = alive and Combat.hurt(c.e, G.owner, CHOP.chop[c.stage])
+			local hit = alive and Combat.hurt(c.e, G.owner, CHOP.chop[c.stage] * Up.dmg(G.owner, "spore_guillotine"))
 			local killed = hit and c.e.hum.Health <= 0 or false
 			tell("cut", c.id, c.e.model, c.stage, killed, G.owner.UserId, G.shadow)
 			if killed then ready(G, 0) end

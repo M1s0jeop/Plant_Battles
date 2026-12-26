@@ -1,6 +1,6 @@
 -- CannonClient: the key for Coconut Cannon. First press: the cannon is there, the mouse turns it and moves the rings. Click fires a coconut,
 -- the ability key fires yourself, Space packs it up. The rules are in CannonHandler, the look and the view in CocoCannon.
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Cannon = require(RS:WaitForChild("CocoCannon"))
@@ -11,7 +11,11 @@ local Start, Aim, Fire, Stop = Abilities:WaitForChild("CannonStart"), Abilities:
 local character = script.Parent
 local hum = character:WaitForChild("Humanoid")
 local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
-local lastUsed, shotAt, openAt, emptyAt = -Rules.COOLDOWN, 0, 0, nil
+local COOLDOWN = Rules.COOLDOWN
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("coconut_cannon")):Connect(Up.live(myself, "coconut_cannon", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed, shotAt, openAt, emptyAt = -COOLDOWN, 0, 0, nil
 local gun -- while the cannon stands
 
 local function myKey()
@@ -27,7 +31,7 @@ local function over()
 end
 RunService.Heartbeat:Connect(function()
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns.coconut_cannon = { lastUsed = lastUsed, cd = Rules.COOLDOWN }
+	_G.AbilityCooldowns.coconut_cannon = { lastUsed = lastUsed, cd = COOLDOWN }
 	if not gun then return end
 	if not gun.job or gun.over then over() return end
 	if Cannon.aiming() then -- out of coconuts and no new one: packs up by itself
@@ -40,6 +44,7 @@ hum.Died:Connect(over)
 local function words()
 	local key = myKey()
 	local n = ammo()
+	if UIS.touch() then return (n > 0 and "SHOOT  (" .. n .. ")" or "EMPTY") .. "     TAP THE CANNON: FIRE YOURSELF" end
 	return (n > 0 and "CLICK: FIRE  (" .. n .. ")" or character:GetAttribute("CannonForm") and require(RS:WaitForChild("PlantSkins")).of(character, "Coconut Palm") and "NO PRESENTS LEFT" or "NO COCONUTS LEFT") .. "     " .. (key and key.Name or "?") .. ": FIRE YOURSELF     SPACE: LEAVE"
 end
 UIS.InputBegan:Connect(function(input, processed)
@@ -58,7 +63,7 @@ UIS.InputBegan:Connect(function(input, processed)
 		end
 		return
 	end
-	if processed or not key or input.KeyCode ~= key or tick() - lastUsed < Rules.COOLDOWN then return end
+	if processed or not key or input.KeyCode ~= key or tick() - lastUsed < COOLDOWN then return end
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not root or hum.Health <= 0 or root.Anchored or root:FindFirstChild("SwallowWeld") then return end
 	for _, a in ipairs({ "FlytrapForm", "SunForm", "CombatStunned", "WalnutStunned", "CannonForm" }) do if character:GetAttribute(a) then return end end

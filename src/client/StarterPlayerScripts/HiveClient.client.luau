@@ -51,17 +51,22 @@ for i in ipairs(Bloom.HIVES) do
 	state:GetAttributeChangedSignal("Hive" .. i):Connect(function() show(h) end)
 end
 
-local nextDrop = 0
+local nextDrop, nextLook, beat = 0, 0, 0
+local fighters = {} -- who is pouring, looked up ten times a second
 RunService.Heartbeat:Connect(function()
 	local t = os.clock()
-	local cam = workspace.CurrentCamera.CFrame.Position
-	local fighters = {}
-	for _, plr in ipairs(Players:GetPlayers()) do if plr:GetAttribute("Pour") then fighters[#fighters + 1] = { plr.Character, plr == player } end end
-	for _, m in ipairs(workspace:GetChildren()) do if m:GetAttribute("RivalId") and m:GetAttribute("Pour") then fighters[#fighters + 1] = { m } end end
+	beat += 1
+	if t > nextLook then
+		nextLook = t + 0.1
+		table.clear(fighters)
+		for _, plr in ipairs(Players:GetPlayers()) do if plr:GetAttribute("Pour") then fighters[#fighters + 1] = { plr.Character, plr == player } end end
+		for _, m in ipairs(workspace:GetChildren()) do if m:GetAttribute("RivalId") and m:GetAttribute("Pour") then fighters[#fighters + 1] = { m } end end
+	end
 	local drop = t > nextDrop
 	if drop then nextDrop = t + 0.09 end
 	for _, h in ipairs(hives) do
-		if h.awake and (h.at - cam).Magnitude < 200 then
+		local every = h.awake and FX.pace(h.at, 90, 200) or 0
+		if every > 0 and (every == 1 or drop or (beat + h.id) % every == 0) then
 			local busy, mine = 0, false
 			for _, f in ipairs(fighters) do
 				local root = f[1] and f[1]:FindFirstChild("HumanoidRootPart")

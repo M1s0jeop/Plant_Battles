@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local RunService = game:GetService("RunService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 
 local Abilities = RS:WaitForChild("Abilities")
 local PomegranateThrow = Abilities:WaitForChild("PomegranateThrow")
@@ -27,12 +28,13 @@ local lastUsed = setmetatable({}, { __mode = "k" })
 local throws = 0
 
 local function explode(pos, casterChar)
+	local power, radius = Up.dmg(casterChar, "pomegranate"), SEED_RADIUS * Up.sp(casterChar, "pomegranate")
 	for _, model in ipairs(CombatTargets.getModels()) do
 		if model ~= casterChar then
 			local mRoot = model:FindFirstChild("HumanoidRootPart")
 			local mHum = model:FindFirstChildOfClass("Humanoid")
-			if mRoot and mHum and mHum.Health > 0 and (mRoot.Position - pos).Magnitude <= SEED_RADIUS then
-				mHum:TakeDamage(SEED_DAMAGE)
+			if mRoot and mHum and mHum.Health > 0 and (mRoot.Position - pos).Magnitude <= radius then
+				mHum:TakeDamage(SEED_DAMAGE * power)
 			end
 		end
 	end
@@ -81,7 +83,7 @@ local function throw(caster, body, root, targetPoint, ignore, shadow)
 		local model = hit.Instance:FindFirstAncestorOfClass("Model")
 		if model and model ~= char and model.Name ~= "Gardener" and not model:GetAttribute("IsShadowClone") then
 			local vHum = model:FindFirstChildOfClass("Humanoid")
-			if vHum and vHum.Health > 0 then vHum:TakeDamage(DIRECT_DAMAGE) end
+			if vHum and vHum.Health > 0 then vHum:TakeDamage(DIRECT_DAMAGE * Up.dmg(caster, "pomegranate")) end
 		end
 
 		-- split into seed splinters
@@ -109,7 +111,7 @@ _G.PomegranateAPI = { throw = throw }
 
 PomegranateThrow.OnServerEvent:Connect(function(caster, targetPoint)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "pomegranate") - 0.1 then return end
 	if typeof(targetPoint) ~= "Vector3" then return end
 
 	local char = caster.Character

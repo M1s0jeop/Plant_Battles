@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 local CollectionService = game:GetService("CollectionService")
 local Rules = require(RS:WaitForChild("MushRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
 local Abilities = RS:WaitForChild("Abilities")
 local PlacePuffMine, PuffMineDistort, MushFX = Abilities:WaitForChild("PlacePuffMine"), Abilities:WaitForChild("PuffMineDistort"), Abilities:WaitForChild("MushFX")
@@ -45,7 +46,7 @@ local function mark(character) -- seen through walls and through invisibility
 	if character:GetAttribute("SporeHidden") then MushFX:FireAllClients("marked", character) end
 end
 local function strike(e, owner, damage, secs)
-	if not Combat.hurt(e, owner, damage) or e.model:GetAttribute("MineOwner") then return end
+	if not Combat.hurt(e, owner, damage * Up.dmg(owner, "puff_mine")) or e.model:GetAttribute("MineOwner") then return end
 	mark(e.model)
 	local p = Players:GetPlayerFromCharacter(e.model)
 	if p and p ~= owner then PuffMineDistort:FireClient(p, secs) end
@@ -74,7 +75,7 @@ end
 local function pop(owner, mine, k, shadow)
 	if not mine.Parent then return end
 	local pos = mine:GetAttribute("At")
-	local radius = shadow and MINE.shadowBlast or Rules.blast(k)
+	local radius = (shadow and MINE.shadowBlast or Rules.blast(k)) * Up.sp(owner, "puff_mine")
 	mine.Parent = nil
 	MushFX:FireAllClients("boom", pos, radius, k, shadow)
 	for _, e in ipairs(around(owner, pos + UP, radius, mine, true)) do strike(e, owner, MINE.damage, shadow and 3.5 or MINE.dizzy) end
@@ -132,13 +133,14 @@ _G.MushAPI.mine = place -- for the pomegranate's shadow clone
 
 local function chargesOf(player) -- one more every ten seconds, three at most
 	local c, now = playerCharges[player], tick()
+	local wait = MINE.recharge * Up.cd(player, "puff_mine")
 	if not c then
 		c = { charges = MINE.charges, lastRegen = now }
 		playerCharges[player] = c
 	end
-	while c.charges < MINE.charges and now - c.lastRegen >= MINE.recharge do
+	while c.charges < MINE.charges and now - c.lastRegen >= wait do
 		c.charges += 1
-		c.lastRegen += MINE.recharge
+		c.lastRegen += wait
 	end
 	if c.charges == MINE.charges then c.lastRegen = now end
 	return c

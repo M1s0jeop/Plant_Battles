@@ -10,6 +10,7 @@ local plant = require(RS:WaitForChild("TrapMoves")).bits
 local mouse = require(RS:WaitForChild("BananaMoves"))
 local sound = require(RS:WaitForChild("MelonMoves")).bits.sound
 local Rules = require(RS:WaitForChild("RoseRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local V3, rgb, C, A = Vector3.new, Color3.fromRGB, CFrame.new, CFrame.Angles
 local sin, cos, pi, rand, rad = math.sin, math.cos, math.pi, math.random, math.rad
 local clamp, min, max = math.clamp, math.min, math.max
@@ -123,7 +124,7 @@ local function petals(pos, n, look, o)
 			end
 			turn *= A(spin.X * dt, spin.Y * dt, spin.Z * dt)
 			V.put(q, C(at) * turn, s * min(1, k * 14) * (1 - max(0, k - 0.65) / 0.35) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 local function gold(pos, look, n, speed, size) -- pollen, just a pinch
@@ -148,7 +149,7 @@ local function arc(at, look, o)
 		V.put(e, cf, V3(r * 1.004, r, r * 1.004))
 		local clear = o.clear or 0.25
 		a.p.Transparency, e.p.Transparency = clear + (1 - clear) * fade, 0.12 + 0.88 * fade
-	end, function() a.p:Destroy() e.p:Destroy() end)
+	end, function() V.drop(a) V.drop(e) end)
 end
 local function rings(at, look, radius, dur, high) -- two of them chase each other around, a small one inside
 	for i = 0, 1 do arc(at, look, { radius = radius * (0.9 - i * 0.08), dir = 1, turn = i * pi, tilt = (i - 0.5) * 9 + (high or 0), sweep = dur * 0.62, dur = dur, around = 4.6, clear = 0.42 }) end
@@ -197,7 +198,7 @@ local function draw(char, kind, size, secs, look)
 	end, function()
 		if held[char] == H then held[char] = nil end
 		if not H.quick and rootOf(char) then petals(q.p.Position, inEyes(char) and 2 or 5, look, { size = inEyes(char) and 0.18 or 0.45, power = 4, life = 0.8 }) end
-		q.p:Destroy()
+		V.drop(q)
 	end)
 	return H
 end
@@ -245,8 +246,8 @@ local function killRose(R, power) -- power: its petals fly off
 	if R.dead then return end
 	R.dead = true
 	if power and R.at then petals(R.at.Position + UP * R.size * 0.4, 9, R.look, { size = clamp(R.size * 0.5, 0.35, 1.6), power = power, from = R.size * 0.3 }) end
-	for _, w in ipairs(R.petals) do w.q.p:Destroy() end
-	R.heart.p:Destroy() R.cup.p:Destroy()
+	for _, w in ipairs(R.petals) do V.drop(w.q) end
+	V.drop(R.heart) V.drop(R.cup)
 end
 
 ------------------------------------------------------------ 1. THORN SLASH
@@ -324,7 +325,7 @@ function M.gift(char) -- a charge comes back
 			if not r then return end
 			local a = k * 5
 			V.put(q, C(r.Position + V3(cos(a), 0, sin(a)) * 2.6 * (1 - k) + UP * (-1.6 + 2 * k)) * A(k * 6, a, 0), 0.8 * min(1, k * 6) * (1 - FX.smooth((k - 0.8) / 0.2)) + 0.01)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 	gold(root.Position - UP * (inEyes(char) and 1.6 or 0.5), Fresh, 5, 6, 0.26)
 	sound("rustle", root, 0.25, 1.1, 0.25)
@@ -398,7 +399,7 @@ function M.stabbed(char, model, back, killed, shadow)
 	end, function()
 		stuck[model] = nil
 		petals(q.p.Position, 5, look, { size = 0.45, power = 6 })
-		q.p:Destroy()
+		V.drop(q)
 	end)
 end
 
@@ -420,7 +421,7 @@ function M.veil(char)
 	shade(root.Position, Fresh, 7, 2.6, 6)
 	petals(root.Position, 12, Fresh, { size = 0.6, power = 7, swirl = 7, rise = 3, from = 1.4, life = 1.2 })
 	sound("whoosh", root, 0.3, 0.62)
-	if mine then FX.edge("veil", Fresh.wine, Rules.THORN.veil, 0.3) end
+	if mine then FX.edge("veil", Fresh.wine, Rules.THORN.veil * Up.sp(char, "rose_thorn"), 0.3) end
 	local next, job = 0, nil
 	job = FX.run(30, function(_, _, dt)
 		local r = rootOf(char)
@@ -463,7 +464,7 @@ function M.glint(model)
 			next = t + 0.3
 			gold((cf * C(0, size * 0.8, 0)).Position, Fresh, 2, 2.5, 0.3)
 		end
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 	sound("knock", root, 0.12, 1.1, 0.1)
 end
 
@@ -492,7 +493,7 @@ function M.newLine()
 		V.put(L.rose, C(to - d.Unit * (locked and 2.4 or 0)) * CFrame.lookAt(Vector3.zero, -d.Unit).Rotation * A(rad(-90), now * 1.4, 0), s)
 		L.rose.p.LocalTransparencyModifier = locked and 0.05 or 0.35
 	end
-	function L.kill() for _, q in ipairs(L.list) do q.p:Destroy() end L.rose.p:Destroy() end
+	function L.kill() for _, q in ipairs(L.list) do V.drop(q) end V.drop(L.rose) end
 	return L
 end
 
@@ -532,7 +533,7 @@ function M.throw(char, from, dir, shadow)
 		end
 	end, function()
 		if flights[char] == F then flights[char] = nil end
-		q.p:Destroy()
+		V.drop(q)
 		if F.goal then
 			petals(F.goal, F.hit and 9 or 5, look, { size = 0.6, power = 13 })
 			if F.hit then
@@ -716,7 +717,7 @@ function M.petals(model, time)
 		end
 	end, function()
 		if clinging[model] == job then clinging[model] = nil end
-		for _, q in ipairs(list) do petals(q.p.Position, 1, look, { size = 0.6, power = 3 }) q.p:Destroy() end
+		for _, q in ipairs(list) do petals(q.p.Position, 1, look, { size = 0.6, power = 3 }) V.drop(q) end
 	end)
 	clinging[model] = job
 end

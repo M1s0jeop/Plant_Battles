@@ -10,6 +10,7 @@ local FX = require(RS:WaitForChild("BossFX"))
 local V = require(RS:WaitForChild("VineFX"))
 local UI = require(RS:WaitForChild("PlantUIKit"))
 local Rules = require(RS:WaitForChild("SunRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Path = require(RS:WaitForChild("BananaPath"))
 local Targets = require(RS:WaitForChild("CombatTargets"))
 local mouse = require(RS:WaitForChild("BananaMoves")) -- what the mouse points at
@@ -123,7 +124,7 @@ local function ringOut(pos, normal, look, from, to, dur, neon) -- a ring of peta
 		local s = from + (to - from) * FX.out(k)
 		V.put(q, cf * A(0, k * 2.4, 0), V3(s, max(0.3, s * 0.5) * (1 - k) + 0.02, s))
 		q.p.Transparency = k ^ 1.6
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function shed(list, power) -- petals come off and sail down
 	for _, w in ipairs(list) do
@@ -139,7 +140,7 @@ local function shed(list, power) -- petals come off and sail down
 			turn *= A(dt * 2.6 * cos(ph), dt * 1.3, dt * 1.9)
 			p.CFrame = C(pos) * turn
 			if k > 0.7 then p.Size = (size * (1 - (k - 0.7) / 0.3)):Max(V3(0.05, 0.05, 0.05)) end
-		end, function() p:Destroy() end)
+		end, function() V.drop(w.q) end)
 	end
 end
 local function scatter(pos, look, n, size, power) -- loose petals thrown about
@@ -204,10 +205,10 @@ end
 function Flower:kill(power) -- power: the petals sail away, otherwise it is simply gone
 	if self.dead then return end
 	self.dead = true
-	if power then shed(self.petals, power) else for _, w in ipairs(self.petals) do w.q.p:Destroy() end end
-	self.disc.p:Destroy() self.collar.p:Destroy() self.eye:Destroy()
+	if power then shed(self.petals, power) else for _, w in ipairs(self.petals) do V.drop(w.q) end end
+	V.drop(self.disc) V.drop(self.collar) self.eye:Destroy()
 	self.stem:kill()
-	for _, l in ipairs(self.leaves) do l.q.p:Destroy() end
+	for _, l in ipairs(self.leaves) do V.drop(l.q) end
 	for _, l in ipairs(self.legs) do l.v:kill() end
 end
 
@@ -297,9 +298,9 @@ function Beam:kill()
 	self.dead = true
 	self.core:Destroy() self.mantle:Destroy()
 	self.halo.kill() self.flow.kill() self.star.kill() self.blot.kill()
-	for _, q in ipairs(self.rings) do q.p:Destroy() end
+	for _, q in ipairs(self.rings) do V.drop(q) end
 	shed((function() local l = {} for i, q in ipairs(self.flock) do l[i] = { q = q } end return l end)(), 3)
-	for _, r in ipairs(self.rays) do r.q.p:Destroy() end
+	for _, r in ipairs(self.rays) do V.drop(r.q) end
 	hush(self.burn, 0.25)
 	FX.stopEmit(self.spot, 1.2)
 	self.light:Destroy()
@@ -511,7 +512,7 @@ local function drop(S)
 	unmark(S)
 	hush(S.hush, 0.2)
 	for _, h in ipairs(S.halos or {}) do h.kill() end
-	for _, r in ipairs(S.rays or {}) do r.q.p:Destroy() end
+	for _, r in ipairs(S.rays or {}) do V.drop(r.q) end
 	if S.lamp then S.lamp:Destroy() end
 	plant.show(S.char)
 	if S.mine then
@@ -774,7 +775,7 @@ function M.spin(char, start, shadow, o)
 	end, function()
 		if turning[char] == S then turning[char] = nil end
 		hush(hiss, 0.1)
-		disc.p:Destroy()
+		V.drop(disc)
 		for _, w in ipairs(list) do
 			if w.trail then w.trail.Enabled = false end
 			local d = w.q.p.CFrame.UpVector
@@ -814,7 +815,7 @@ function M.sip(char, model, got) -- what it took from them flies home and does y
 			local at = curve(from, from + bow, to + bow * 0.6, to, e)
 			local on = curve(from, from + bow, to + bow * 0.6, to, min(1, e + 0.03))
 			V.put(q, (on - at).Magnitude > 0.01 and CFrame.lookAt(at, on) * A(-pi / 2, k * 7, 0) or C(at), 1.1 * (1 - 0.6 * k) + 0.02)
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 	FX.after(0.4, function()
 		if not hero.Parent then return end
@@ -843,7 +844,7 @@ local function eyeGui()
 end
 local function blind(S, at, size)
 	eyes.blindAt, eyes.k = os.clock(), 1
-	eyes.hold = 0.9 + 1.1 * clamp(1 - S.dist / Rules.SHINE_RANGE, 0, 1)
+	eyes.hold = (0.9 + 1.1 * clamp(1 - S.dist / Rules.SHINE_RANGE, 0, 1)) * Up.sp(game:GetService("Players"):GetPlayerByUserId(S.owner or 0), "sunflower_flash")
 	eyes.ghostAt, eyes.ghostSize = at, size
 	S.burnt = true
 	sound("boom2", nil, 0.7, 0.6) sound("swell", nil, 0.35, 0.7, 1.4)
@@ -1052,7 +1053,7 @@ function M.dazed(model, seconds)
 			V.put(q, mine and firstPerson() and AWAY or C(at + tilt) * A(flower and 0.5 or 0, -a + t * 5, flower and 0.2 or 0.7), max(0.05, (flower and s or s * 0.55) * on))
 		end
 	end, function()
-		for _, q in ipairs(list) do q.p:Destroy() end
+		for _, q in ipairs(list) do V.drop(q) end
 		if pose then pose.stop() end
 	end)
 end

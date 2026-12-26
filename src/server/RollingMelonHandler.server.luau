@@ -9,6 +9,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("MelonRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Ball = require(RS:WaitForChild("KiwiRules"))
 local Combat = require(script.Parent:WaitForChild("MelonCombat"))
 local Abilities = RS:WaitForChild("Abilities")
@@ -35,7 +36,7 @@ local function burst(L, smash)
 	local pos, size = L.S.pos, L.size
 	if not L.mute then Combat.tell("burst", L.id, pos, L.S.r, size, smash or false, L.shadow or false) end
 	local reach = smash and Rules.SMASH_RADIUS or Rules.burstRadius(size)
-	local amount = (smash and Rules.SMASH_DAMAGE or Rules.burstDamage(size)) * L.power
+	local amount = (smash and Rules.SMASH_DAMAGE or Rules.burstDamage(size)) * L.power * Up.dmg(L.owner, "rolling_melon")
 	for _, e in ipairs(Combat.targets(L.owner, L.char)) do
 		if (e.root.Position - pos).Magnitude <= reach + 1 and Combat.hurt(e, L.owner, amount) then Combat.up(e, Combat.away(pos, e), smash and Rules.SMASH_UP or Rules.BURST_UP) end
 	end
@@ -64,7 +65,7 @@ local function finish(player, kind, pos, vel)
 	local R = rides[player]
 	if not R then return end
 	rides[player] = nil
-	ready[player] = os.clock() + Rules.RIDE_COOLDOWN
+	ready[player] = os.clock() + Rules.RIDE_COOLDOWN * Up.cd(player, "rolling_melon")
 	R.died:Disconnect()
 	if R.char.Parent then R.char:SetAttribute("MelonRide", nil) end
 	local t = os.clock() - R.born
@@ -129,14 +130,14 @@ RunService.Heartbeat:Connect(function(dt)
 		R.last = R.root.Position
 		if t > Rules.RISE and R.speed > Rules.ROLL_MIN_SPEED then
 			for _, e in ipairs(Combat.targets(player, R.char)) do
-				if under(R.mid, r, e) and Combat.flatten(e, player, Rules.rollDamage(Rules.size(t))) then Combat.tell("juicy", R.char) end
+				if under(R.mid, r, e) and Combat.flatten(e, player, Rules.rollDamage(Rules.size(t)) * Up.dmg(player, "rolling_melon")) then Combat.tell("juicy", R.char) end
 			end
 		end
 	end
 	for L in pairs(loose) do
 		if L.kind == "kick" and (L.S.vel * FLAT).Magnitude > Rules.ROLL_MIN_SPEED then
 			for _, e in ipairs(Combat.targets(L.owner, L.char)) do
-				if under(L.S.pos, L.S.r, e) then Combat.flatten(e, L.owner, math.floor(Rules.rollDamage(L.size) * L.power), L.shadow) end
+				if under(L.S.pos, L.S.r, e) then Combat.flatten(e, L.owner, math.floor(Rules.rollDamage(L.size) * L.power) * Up.dmg(L.owner, "rolling_melon"), L.shadow) end
 			end
 		end
 	end

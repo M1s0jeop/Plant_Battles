@@ -1,7 +1,7 @@
 -- PomegranateClient: throw a pomegranate grenade at the point under your crosshair.
 
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -14,6 +14,9 @@ local PomegranateThrow = Abilities:WaitForChild("PomegranateThrow")
 local Moves = require(RS:WaitForChild("PomMoves"))
 
 local COOLDOWN = 6
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("pomegranate")):Connect(Up.live(myself, "pomegranate", COOLDOWN, function(v) COOLDOWN = v end))
 local MAX_AIM_DIST = 200
 local lastUsed = -COOLDOWN
 
@@ -32,10 +35,10 @@ local function getMyKey()
 	return nil, nil
 end
 
-RunService.Heartbeat:Connect(function()
-	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	_G.AbilityCooldowns["pomegranate"] = { lastUsed = lastUsed, cd = COOLDOWN }
-end)
+_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+local shownCooldown = { lastUsed = lastUsed, cd = COOLDOWN } -- the ability bar reads this
+_G.AbilityCooldowns["pomegranate"] = shownCooldown
+RunService.Heartbeat:Connect(function() shownCooldown.lastUsed, shownCooldown.cd = lastUsed, COOLDOWN end)
 
 UIS.InputBegan:Connect(function(input, processed)
 	if processed then return end
@@ -43,8 +46,8 @@ UIS.InputBegan:Connect(function(input, processed)
 	if not myKey or input.KeyCode ~= myKey then return end
 	if tick() - lastUsed < COOLDOWN then return end
 
-	local vp = camera.ViewportSize
-	local ray = camera:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+	local from, way = UIS.ray(char, not UIS.touch())
+	local ray = { Origin = from, Direction = way }
 	local rp = RaycastParams.new()
 	rp.FilterDescendantsInstances = {char}
 	rp.FilterType = Enum.RaycastFilterType.Exclude

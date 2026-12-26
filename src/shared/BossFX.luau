@@ -8,6 +8,7 @@ local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local V3, rgb = Vector3.new, Color3.fromRGB
 local UI = require(RS:WaitForChild("PlantUIKit"))
+local Perf = require(RS:WaitForChild("Perf")) -- fewer bits on a slow device
 
 local FX = {}
 local GLOW = 0.5 -- one knob for how hot all the light is
@@ -43,6 +44,7 @@ RunService.RenderStepped:Connect(function(dt)
 			if job.done then job.done() end
 		end
 	end
+	if FX.flush then FX.flush() end -- VineFX moves its loose pieces all together, after everybody has said where they go
 end)
 function FX.run(dur, fn, done) -- fn(k from 0 to 1, seconds, dt) every frame
 	local job = { dur = dur, fn = fn, done = done, t = 0 }
@@ -172,7 +174,7 @@ function FX.emitter(parent, o)
 	e.Rotation, e.RotSpeed = NumberRange.new(o.rot and o.rot[1] or 0, o.rot and o.rot[2] or 360), NumberRange.new(o.spin and o.spin[1] or 0, o.spin and o.spin[2] or 0)
 	if o.straight then e.Rotation = NumberRange.new(o.tex == "streak" and 90 or 0) end -- the streak picture lies down, its flight is up
 	e.LightEmission, e.LightInfluence, e.Brightness = o.add or 1, o.lit or 0, (o.glow or 2) * GLOW * 1.3
-	e.Rate, e.ZOffset, e.LockedToPart = o.rate or 0, o.z or 0, o.locked or false
+	e.Rate, e.ZOffset, e.LockedToPart = (o.rate or 0) * Perf.f, o.z or 0, o.locked or false
 	if o.orient then e.Orientation = Enum.ParticleOrientation[o.orient] end
 	if o.squash then e.Squash = seq(o.squash) end
 	if o.face then e.EmissionDirection = o.face end
@@ -184,7 +186,7 @@ end
 function FX.burst(at, n, o) -- a single puff at a point or CFrame
 	local a = FX.part(o.box or 0.2, at, rgb(255, 255, 255), false, nil, 1)
 	local e = FX.emitter(a, o)
-	e:Emit(n)
+	e:Emit(Perf.n(n))
 	FX.gone(a, (o.life and (o.life[2] or o.life[1]) or 1) + 0.3)
 	return a
 end
@@ -198,6 +200,7 @@ function FX.light(at, color, range, power, dur, fadeIn)
 	local a = typeof(at) == "Instance" and at or FX.anchor(at)
 	local l = Instance.new("PointLight")
 	l.Color, l.Range, l.Brightness, l.Shadows = color, math.min(range, 60), 0, false
+	l.Enabled = Perf.level < 3
 	l.Parent = a
 	FX.run(dur, function(k) l.Brightness = power * (k < (fadeIn or 0.08) and k / (fadeIn or 0.08) or (1 - k) ^ 1.5) end, function() l:Destroy() if a ~= at then a:Destroy() end end)
 	return l
@@ -241,7 +244,7 @@ end
 ------------------------------------------------------------ flying bits
 function FX.shatter(pos, n, o) -- pieces that fly, fall and shrink
 	o = o or {}
-	for _ = 1, n do
+	for _ = 1, Perf.n(n) do
 		local s = (o.size or 1) * (0.5 + math.random())
 		local d = V3(math.random() - 0.5, (o.up or 0.5) + math.random() * 0.7, math.random() - 0.5).Unit
 		local v = d * (o.power or 28) * (0.5 + math.random() * 0.8)

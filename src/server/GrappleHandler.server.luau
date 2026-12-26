@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local RS = game.ReplicatedStorage.Abilities
 local FireGrapple = RS:WaitForChild("FireGrapple")
 local GrappleDecision = RS:WaitForChild("GrappleDecision")
@@ -17,7 +18,7 @@ VineFX.OnServerEvent:Connect(function(caster, kind, point, normal)
 	if kind ~= "ground" or typeof(point) ~= "Vector3" or typeof(normal) ~= "Vector3" then return end
 	local char = caster.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root or not ((point - root.Position).Magnitude < 160) then return end
+	if not root or not ((point - root.Position).Magnitude < 230) then return end
 	if lastGround[caster] and tick() - lastGround[caster] < 2 then return end
 	lastGround[caster] = tick()
 	show(caster, "grapple", char, nil, point, normal)
@@ -142,7 +143,7 @@ FireGrapple.OnServerEvent:Connect(function(caster, target)
 	GrappleHit:FireClient(caster, target)
 	show(caster, "grapple", caster.Character, victimChar)
 
-	task.delay(3, function()
+	task.delay(3 * Up.sp(caster, "vine_grapple"), function()
 		if rootedTargets[caster] and rootedTargets[caster].token == myToken then
 			unrootCasterTarget(caster)
 			show(caster, "release", caster.Character)

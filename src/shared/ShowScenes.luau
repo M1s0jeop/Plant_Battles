@@ -187,5 +187,95 @@ M.Scenes.Christmas = {
 		end
 	end,
 }
+------------------------------------------------------------ Armory: the weapon workshop, a wooden hall with a forge in the evening
+M.Scenes.Armory = {
+	fade = rgb(74, 48, 36),
+	puff = { tex = "glow", color = { rgb(255, 196, 96), rgb(255, 128, 56) } },
+	light = {
+		Lighting = { Brightness = 1.7, ClockTime = 14.6, Ambient = rgb(118, 110, 112), OutdoorAmbient = rgb(126, 118, 120), ExposureCompensation = 0.08, ColorShift_Top = rgb(255, 236, 214), ColorShift_Bottom = rgb(120, 112, 112) },
+		FantasyAtmosphere = { Density = 0.12, Offset = 0, Color = rgb(220, 170, 130), Decay = rgb(120, 80, 70), Glare = 0, Haze = 0.4 },
+		FantasyCC = { Brightness = 0, Contrast = 0.06, Saturation = 0.02, TintColor = rgb(255, 248, 238) },
+		FantasyBloom = { Intensity = 0.2 },
+		FantasySunRays = { Intensity = 0 },
+	},
+	build = function(K)
+		local Weapons = require(RS:WaitForChild("WeaponMoves"))
+		local BEAM, BOARD, IRON, STONE, STONE2, GOLD = rgb(82, 62, 50), rgb(94, 72, 58), rgb(66, 66, 78), rgb(122, 116, 122), rgb(100, 95, 104), rgb(236, 180, 72)
+		K.floor(rgb(98, 68, 50), 900)
+		for i = -10, 10 do -- floor boards, and the planks of the back wall
+			K.part(V3(5.9, 0.1, 74), C(i * 6, 0.02, -8), ({ rgb(148, 118, 90), rgb(138, 109, 83), rgb(156, 126, 97) })[i % 3 + 1]).CastShadow = false
+			K.part(V3(5.9, 46, 2), C(i * 6, 23, -32), ({ rgb(140, 110, 86), rgb(128, 100, 78), rgb(134, 105, 82) })[i % 3 + 1])
+		end
+		for _, s in ipairs({ -1, 1 }) do
+			for i = 0, 6 do K.part(V3(2, 46, 5.9), C(s * 48, 23, -28 + i * 6), i % 2 == 0 and rgb(124, 97, 76) or rgb(134, 106, 83)) end
+			for i, x in ipairs({ 7.6, 23.4, 39 }) do K.part(V3(1.9, 46, 1.9), C(s * x, 23, -30.4), BEAM) end
+		end
+		for i = 0, 15 do K.part(V3(5.7, 2.4 + (i % 3) * 0.3, 1.4), C(-45 + i * 6, 1.2, -30.6), i % 2 == 0 and STONE or STONE2) end -- stones at the foot of the wall
+		K.part(V3(100, 2, 2.4), C(0, 21, -30), BEAM)
+		for i = 1, 26 do -- ivy along the beam
+			local x = -39 + i * 3
+			K.piece("vnLeaf", i % 2 == 0 and rgb(96, 172, 70) or rgb(122, 196, 82), C(x, 20.6 - (i % 3) * 0.7, -28.5) * A(0.5, 0, 2.6 + (i % 5) * 0.3), 2.6)
+		end
+		-- a round window with the evening sun in it
+		local function round(d, thick, z, color, neon) K.part(V3(thick, d, d), C(0, 12, z) * A(0, pi / 2, 0), color, neon, Enum.PartType.Cylinder) end
+		round(12.6, 0.8, -30.8, BEAM) round(10.8, 0.8, -30.6, rgb(232, 178, 132), true)
+		K.part(V3(0.7, 11, 0.5), C(0, 12, -30), BEAM) K.part(V3(11, 0.7, 0.5), C(0, 12, -30), BEAM)
+		K.glow(C(0, 12, -25), rgb(255, 186, 110), 30, 1.1)
+		-- the weapons themselves, on two boards and in a barrel
+		local function weapon(id, a, size, b)
+			local list, was = {}, V.track
+			V.track = list
+			local ok, W = pcall(Weapons.make, id)
+			V.track = was
+			if ok then W.draw(C(K.O) * a, C(K.O) * (b or a), size, { cells = 5 }) end
+			for _, p in ipairs(list) do p.Parent = K.folder end
+		end
+		local function hang(id, x, y, size, tilt) weapon(id, C(x, y, -28.9) * A(0, 0, tilt or 0) * A(0, pi / 2, 0), size) end
+		for _, s in ipairs({ -1, 1 }) do
+			K.part(V3(13.6, 13.4, 0.6), C(s * 15.5, 10.6, -30.4), BOARD)
+			for _, y in ipairs({ 4, 17.2 }) do K.part(V3(14.4, 0.8, 1), C(s * 15.5, y, -30.2), BEAM) end
+			for _, x in ipairs({ -4.3, 0, 4.3 }) do K.part(V3(1.5, 0.5, 1.6), C(s * 15.5 + x, 8.3, -29.6), IRON) end
+			K.part(V3(5, 11, 0.3), C(s * 31, 12.6, -30.4), s < 0 and rgb(64, 140, 78) or rgb(186, 62, 66)) -- banners
+			K.part(V3(5.8, 0.6, 0.8), C(s * 31, 18.2, -30.2), GOLD)
+			K.piece("vnFlower", rgb(255, 222, 130), C(s * 31, 12.6, -29.8) * A(pi / 2, 0, 0), 3.4)
+		end
+		hang("sword", -19.8, 7.6, 1.75) hang("katana", -15.5, 7, 1.5, 0.04) hang("stinger", -11.2, 7.4, 1.65)
+		hang("maul", 11.2, 6.6, 1.5) hang("thornsteel", 15.5, 7.6, 1.75)
+		weapon("twins", C(18.4, 8, -28.9) * A(0, 0, -0.35) * A(0, pi / 2, 0), 2.3, C(21, 8, -28.6) * A(0, 0, 0.35) * A(0, pi / 2, 0))
+		local function barrel(x, z)
+			K.part(V3(5, 4.4, 4.4), C(x, 2.5, z) * A(0, 0, pi / 2), rgb(150, 100, 62), false, Enum.PartType.Cylinder)
+			for _, y in ipairs({ 1, 4 }) do K.part(V3(0.6, 4.7, 4.7), C(x, y, z) * A(0, 0, pi / 2), IRON, false, Enum.PartType.Cylinder) end
+		end
+		barrel(24.5, -22) barrel(-30, -23)
+		for i, w in ipairs({ { "sword", 0.5, 0.2 }, { "katana", -0.7, -0.24 }, { "thornsteel", 0.1, -0.05 } }) do weapon(w[1], C(24.5 + w[2], 6.6 + i * 0.3, -22 + (i - 2) * 0.8) * A(0.1 * (i - 2), i, pi + w[3]), 1.2) end
+		weapon("wand", C(-30.5, 4.4, -23) * A(0, 0.4, 0.2), 1.8)
+		-- the forge
+		local fx, fz = -20, -18
+		K.part(V3(9, 4, 7), C(fx, 2, fz), STONE2) K.part(V3(9.8, 0.8, 7.8), C(fx, 4.2, fz), STONE)
+		K.part(V3(7, 0.7, 5), C(fx, 4.6, fz), rgb(255, 112, 40), true)
+		for i = 1, 9 do K.part(V3(1.3, 0.9, 1.3), C(fx - 2.7 + (i % 5) * 1.35, 4.9, fz - 1.4 + (i % 3) * 1.4) * A(i, i * 2, 0), i % 3 == 0 and rgb(255, 178, 72) or rgb(62, 48, 50), i % 3 == 0) end
+		for _, s in ipairs({ -1, 1 }) do K.part(V3(1, 5.4, 1), C(fx + s * 3.9, 7.2, fz - 2.8), IRON) end
+		K.part(V3(9.4, 2, 7), C(fx, 10.6, fz - 0.4), STONE) K.part(V3(6.4, 3, 5), C(fx, 13, fz - 0.8), STONE2) K.part(V3(3.6, 34, 3.6), C(fx, 31, fz - 1.2), STONE)
+		K.glow(C(fx, 7, fz + 2.5), rgb(255, 128, 52), 26, 2)
+		K.air({ tex = "glow", color = { rgb(255, 208, 104), rgb(255, 104, 40) }, size = { { 0, 0.34 }, { 1, 0 } }, life = { 1.2, 2.6 }, rate = 12, speed = { 2, 5 }, spread = 24, face = Enum.NormalId.Top, accel = V3(0.6, 1, 0.8), glow = 3 }, C(fx, 5.2, fz), V3(6, 0.2, 4))
+		-- the anvil, with a blade that is not finished yet
+		local a = C(16.4, 0, -13) * A(0, -0.35, 0)
+		K.part(V3(2.4, 4.4, 4.4), a * C(0, 1.2, 0) * A(0, 0, pi / 2), rgb(136, 92, 60), false, Enum.PartType.Cylinder)
+		K.part(V3(3.2, 0.7, 2.2), a * C(0, 2.7, 0), IRON) K.part(V3(1.9, 1.2, 1.3), a * C(0, 3.5, 0), IRON) K.part(V3(5, 1.2, 2), a * C(0, 4.6, 0), rgb(84, 84, 98)) K.part(V3(1.6, 0.7, 1.2), a * C(-3.1, 4.8, 0), rgb(84, 84, 98))
+		K.part(V3(4.6, 0.22, 0.7), a * C(0.7, 5.3, 0.1) * A(0, 0.3, 0), rgb(255, 150, 70), true)
+		-- lanterns
+		for i, l in ipairs({ { -7.6, 14.5, -26 }, { 7.6, 14.5, -26 }, { 30, 13, -20 } }) do
+			K.part(V3(0.2, 12, 0.2), C(l[1], l[2] + 7.4, l[3]), IRON)
+			K.part(V3(2, 0.4, 2), C(l[1], l[2] + 1.4, l[3]), IRON) K.part(V3(1.3, 2.2, 1.3), C(l[1], l[2], l[3]), rgb(236, 186, 124), true) K.part(V3(2, 0.4, 2), C(l[1], l[2] - 1.3, l[3]), IRON)
+			K.glow(C(l[1], l[2] - 1, l[3] + 2), rgb(255, 188, 110), 20, 0.8)
+		end
+		K.prop("pot", 11, -23, 20, 0.7) K.prop("log", 30, -11, 60, 0.8)
+		K.air({ tex = "glow", color = rgb(255, 224, 170), size = { { 0, 0 }, { 0.3, 0.2 }, { 0.8, 0.16 }, { 1, 0 } }, life = { 5, 9 }, rate = 5, speed = { 0.3, 1 }, spread = 180, glow = 1.4 }, C(0, 8, -12), V3(44, 13, 20)) -- dust in the light
+	end,
+	table = function(T)
+		T.ring(1.12, 0.9, 1.1, rgb(104, 100, 112)) T.ring(1.17, 0.35, 1.7, rgb(74, 72, 86)) T.ring(1.05, 0.36, 0.2, rgb(74, 72, 86)) T.ring(0.97, 0.3, 0.13, rgb(172, 120, 80))
+		for i = 1, 16 do T.add("xmBall", rgb(240, 186, 76), i / 16 * 2 * pi, 1.115, -1.1, 0.62, A(-pi / 2, 0, 0)) end
+	end,
+}
 function M.get(name) return M.Scenes[name or "Garden"] or M.Scenes.Garden end
 return M

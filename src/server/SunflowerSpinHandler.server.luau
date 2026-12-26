@@ -6,6 +6,7 @@ local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("SunRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local SunFX = Abilities:WaitForChild("SunFX")
 
@@ -26,7 +27,7 @@ end
 local function spin(o)
 	local start = Rules.angleOf(o.root.CFrame.LookVector * FLAT)
 	local cut, swept = {}, { {}, {}, {} }
-	local power = o.shadow and 0.5 or 1
+	local power, heal = (o.shadow and 0.5 or 1) * Up.dmg(o.owner, "sunflower_orbs"), Up.sp(o.owner, "sunflower_orbs")
 	SunFX:FireAllClients("spin", o.body, start, o.shadow)
 	local born, was = os.clock(), 0
 	local conn
@@ -60,8 +61,8 @@ local function spin(o)
 						task.delay(0.05, function() -- blocked hits are given back by then
 							local got = math.clamp(before - math.max(0, e.hum.Health), 0, amount)
 							if got < 0.5 or own.Health <= 0 or not own.Parent then return end
-							own.Health = math.min(own.MaxHealth, own.Health + got)
-							SunFX:FireAllClients("sip", o.char, e.model, math.floor(got + 0.5))
+							own.Health = math.min(own.MaxHealth, own.Health + got * heal)
+							SunFX:FireAllClients("sip", o.char, e.model, math.floor(got * heal + 0.5))
 						end)
 					end
 				end
@@ -76,7 +77,7 @@ _G.SunAPI.spin = spin -- for the pomegranate's shadow clone
 Abilities:WaitForChild("SunflowerSpin").OnServerEvent:Connect(function(player)
 	local char = player.Character
 	local root, hum = char and char:FindFirstChild("HumanoidRootPart"), char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 or os.clock() - (lastUsed[player] or -99) < Rules.SPIN_COOLDOWN - 0.15 then return end
+	if not root or not hum or hum.Health <= 0 or os.clock() - (lastUsed[player] or -99) < Rules.SPIN_COOLDOWN * Up.cd(player, "sunflower_orbs") - 0.15 then return end
 	if char:GetAttribute("SunForm") == "tower" or char:GetAttribute("FlytrapForm") or root:FindFirstChild("SwallowWeld") then return end
 	lastUsed[player] = os.clock()
 	spin({ owner = player, char = char, body = char, root = root })

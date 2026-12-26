@@ -5,6 +5,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Rules = require(RS:WaitForChild("TomatoRules"))
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Abilities = RS:WaitForChild("Abilities")
 local TomatoThrow, TomatoSplat = Abilities:WaitForChild("TomatoThrow"), Abilities:WaitForChild("TomatoSplat")
 local THROW = Rules.THROW
@@ -20,8 +21,8 @@ local function throw(owner, body, root, target, ignore, shadow)
 	Combat.tell("throw", body, id, from, v, shadow)
 	Combat.fly(owner, from, v, THROW, ignore, 1, function(pos, normal, e)
 		Combat.tell("splat", id, pos, normal, e and e.model, shadow)
-		if e and Combat.hurt(e, owner, THROW.damage) then
-			Combat.slow(e.hum, THROW.slow, THROW.slowTime)
+		if e and Combat.hurt(e, owner, THROW.damage * Up.dmg(owner, "tomato")) then
+			Combat.slow(e.hum, THROW.slow, THROW.slowTime * Up.sp(owner, "tomato"))
 			local victim = Players:GetPlayerFromCharacter(e.model)
 			if victim then TomatoSplat:FireClient(victim) end
 		end
@@ -32,7 +33,7 @@ _G.TomatoAPI.throw = throw
 
 TomatoThrow.OnServerEvent:Connect(function(player, target)
 	local now = os.clock()
-	if now - (lastUsed[player] or -99) < THROW.cooldown - 0.1 or not Combat.vector(target) then return end
+	if now - (lastUsed[player] or -99) < THROW.cooldown * Up.cd(player, "tomato") - 0.1 or not Combat.vector(target) then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

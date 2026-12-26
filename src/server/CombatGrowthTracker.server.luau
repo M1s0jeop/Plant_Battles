@@ -85,6 +85,9 @@ local function watch(model)
 			local plr = creditPlayer(model, root)
 			if plr then
 				if _G.QuestHit then _G.QuestHit(plr, model, delta, hum) end
+				if _G.TopAdd and (isPlayerVictim or model:GetAttribute("RivalId") or model:GetAttribute("Critter") or model:GetAttribute("MobType") or model:GetAttribute("BossKind")) then
+					_G.TopAdd(plr, "damage", delta + math.min(newHealth, 0)) -- leaderboard: only health that was really there, and not the training dummy
+				end
 				awardCombatReward(plr, delta, false, 1, isPlayerVictim, root.Position)
 			end
 		end

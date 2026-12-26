@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local TweenService = game:GetService("TweenService")
 
 local Abilities = RS:WaitForChild("Abilities")
@@ -211,7 +212,7 @@ PomegranateClone.OnServerEvent:Connect(function(caster, action, targetPoint)
 
 	if action == "Spawn" then
 		local now = tick()
-		if lastUsed[caster] and (now - lastUsed[caster]) < (COOLDOWN - 0.15) then
+		if lastUsed[caster] and (now - lastUsed[caster]) < (COOLDOWN * Up.cd(caster, "pomegranate_clone") - 0.15) then
 			return
 		end
 		if typeof(targetPoint) ~= "Vector3" then
@@ -220,6 +221,7 @@ PomegranateClone.OnServerEvent:Connect(function(caster, action, targetPoint)
 
 		lastUsed[caster] = now
 		destroyClone(caster, false)
+		local long = CLONE_DURATION * Up.sp(caster, "pomegranate_clone")
 
 		local startPos = casterRoot.Position
 		local flatDelta = Vector3.new(targetPoint.X - startPos.X, 0, targetPoint.Z - startPos.Z)
@@ -234,7 +236,7 @@ PomegranateClone.OnServerEvent:Connect(function(caster, action, targetPoint)
 			facingLook = flatDelta.Unit
 		end
 
-		local desiredDist = math.min(flatDelta.Magnitude, MAX_RANGE)
+		local desiredDist = math.min(flatDelta.Magnitude, MAX_RANGE * Up.dmg(caster, "pomegranate_clone"))
 		local rp = RaycastParams.new()
 		rp.FilterType = Enum.RaycastFilterType.Exclude
 		rp.FilterDescendantsInstances = Mimic.buildExclude(char, nil)
@@ -255,7 +257,7 @@ PomegranateClone.OnServerEvent:Connect(function(caster, action, targetPoint)
 			model = cloneModel,
 			root = cloneRoot,
 			swapped = false,
-			expiresAt = now + CLONE_DURATION,
+			expiresAt = now + long,
 			channels = {},
 			mimicDebounce = {},
 			thornStep = 1,
@@ -269,10 +271,10 @@ PomegranateClone.OnServerEvent:Connect(function(caster, action, targetPoint)
 		end)
 
 		activeClones[caster] = st
-		PomegranateClone:FireClient(caster, "Spawned", CLONE_DURATION)
-		PomFX:FireAllClients("shadow", char, cloneModel, startPos, finalPos, CLONE_DURATION)
+		PomegranateClone:FireClient(caster, "Spawned", long)
+		PomFX:FireAllClients("shadow", char, cloneModel, startPos, finalPos, long)
 
-		task.delay(CLONE_DURATION, function()
+		task.delay(long, function()
 			if activeClones[caster] and activeClones[caster].token == myToken then
 				destroyClone(caster, true)
 			end

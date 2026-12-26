@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local TweenService = game:GetService("TweenService")
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
@@ -54,7 +55,7 @@ local function applyStinkSlow(hum)
 end
 
 local function dropStinkPuff(center, casterChar, userId)
-	table.insert(puffs, { center = center, spawnTime = tick(), casterChar = casterChar, userId = userId })
+	table.insert(puffs, { center = center, spawnTime = tick(), casterChar = casterChar, userId = userId, damage = STINK_DAMAGE_TICK * Up.dmg(casterChar, "onion_meditation") })
 	OnionFX:FireAllClients("cloud", center, STINK_PUFF_RADIUS, STINK_PUFF_LIFETIME)
 end
 
@@ -83,7 +84,7 @@ RunService.Heartbeat:Connect(function(dt)
 		for _, p in ipairs(puffs) do
 			if p.casterChar ~= model and math.abs(root.Position.Y - p.center.Y) <= 7 and horizontalDist(root.Position, p.center) <= STINK_PUFF_RADIUS then
 				mark(model, p.userId)
-				hum:TakeDamage(STINK_DAMAGE_TICK)
+				hum:TakeDamage(p.damage)
 				applyStinkSlow(hum)
 				choking[#choking + 1] = model
 				local plr = Players:GetPlayerFromCharacter(model)
@@ -120,7 +121,7 @@ local function spawnFallingOnion(from, casterChar, userId)
 				local direct = hum ~= nil and hum.Health > 0 and model ~= casterChar
 				if direct then
 					mark(model, userId)
-					hum:TakeDamage(DIRECT_HIT_DAMAGE)
+					hum:TakeDamage(DIRECT_HIT_DAMAGE * Up.dmg(casterChar, "onion_meditation"))
 				end
 				OnionFX:FireAllClients("splat", id, hit.Position, direct, direct and model or nil)
 				dropStinkPuff(hit.Position, casterChar, userId)
@@ -135,7 +136,7 @@ end
 
 OnionMeditation.OnServerEvent:Connect(function(caster)
 	local now = tick()
-	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN - 0.1 then return end
+	if lastUsed[caster] and now - lastUsed[caster] < COOLDOWN * Up.cd(caster, "onion_meditation") - 0.1 then return end
 	if activeSessions[caster] then return end
 
 	local char = caster.Character
@@ -157,7 +158,8 @@ OnionMeditation.OnServerEvent:Connect(function(caster)
 	hum.JumpHeight = 0
 	hum.AutoRotate = false
 	char:SetAttribute("InMeditation", true)
-	char:SetAttribute("DamageReduction", DAMAGE_REDUCTION)
+	local saved = 1 - (1 - DAMAGE_REDUCTION) * Up.less(caster, "onion_meditation", 3)
+	char:SetAttribute("DamageReduction", saved)
 
 	local hoverTarget = origCFrame + Vector3.new(0, 1.2, 0)
 	TweenService:Create(root, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = hoverTarget }):Play()
@@ -167,7 +169,7 @@ OnionMeditation.OnServerEvent:Connect(function(caster)
 	local lastHealth = hum.Health
 	local healthConn = hum.HealthChanged:Connect(function(newHealth)
 		if newHealth < lastHealth then
-			local targetHP = math.clamp(newHealth + (lastHealth - newHealth) * DAMAGE_REDUCTION, 1, hum.MaxHealth)
+			local targetHP = math.clamp(newHealth + (lastHealth - newHealth) * saved, 1, hum.MaxHealth)
 			lastHealth = targetHP
 			hum.Health = targetHP
 			OnionFX:FireAllClients("stormHit", char)

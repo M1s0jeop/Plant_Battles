@@ -76,7 +76,7 @@ local function stain(at, n, color, size, life) -- a splat on whatever was hit; o
 		local dry = 1 - FX.smooth((t - life + 0.6) / 0.6)
 		local wide = size * out * (0.4 + 0.6 * dry)
 		V.put(q, base - UP * (wall * t * 0.45), V3(wide, size * 0.6 * dry + 0.01, wide))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 local function eyeballs(pos, look, push) -- the two eyes hop out, bounce, look around in surprise and are gone
 	local g = V.ground(pos, 3, 18)
@@ -105,7 +105,7 @@ local function eyeballs(pos, look, push) -- the two eyes hop out, bounce, look a
 			local blink = still and math.abs(t - still - 0.75) < 0.07 and 0.15 or 1
 			local z = size * (1 - FX.smooth((k - 0.88) / 0.12)) + 0.01
 			V.put(q, C(at) * rot, V3(z, z * blink, z))
-		end, function() q.p:Destroy() end)
+		end, function() V.drop(q) end)
 	end
 end
 local function juicy(pos, look, n, power, size, push) -- pieces of tomato and drops
@@ -130,7 +130,7 @@ local function smear(model, look, secs, at, size)
 				local s = S.list[i]
 				s.t += dt
 				local k = FX.back(min(1, s.t / 0.12)) * (1 - FX.smooth((s.t - s.life + 0.35) / 0.35))
-				if s.t > s.life or not s.part.Parent then s.q.p:Destroy() table.remove(S.list, i) else
+				if s.t > s.life or not s.part.Parent then V.drop(s.q) table.remove(S.list, i) else
 					local z = max(0.01, s.size * k)
 					V.put(s.q, s.part.CFrame * C(0, -0.22 * s.t, 0) * s.off, V3(z, z * 0.7, z * (1 + 0.12 * s.t)))
 				end
@@ -143,7 +143,7 @@ local function smear(model, look, secs, at, size)
 				if (root.Position - S.last).Magnitude > 2.6 then S.last = root.Position wet.splat(root.Position, look.juice, 0.7 + rand() * 0.5, 1.3) end
 			end
 		end, function()
-			for _, s in ipairs(S.list) do s.q.p:Destroy() end
+			for _, s in ipairs(S.list) do V.drop(s.q) end
 			stuck[model] = nil
 		end)
 	end
@@ -177,8 +177,8 @@ local function drawTomato(T, cf, s, t, fear, flat) -- fear: 0 grumpy in the hand
 	V.put(T.mouth, cf * C(0, -0.15 * s, 0.475 * s) * A(0.22, 0, 0), V3(s * 0.4, s * (0.12 + 0.42 * fear * (0.85 + 0.15 * sin(t * 38))), s))
 end
 local function killTomato(T)
-	T.body.p:Destroy() T.mouth.p:Destroy()
-	for _, e in ipairs(T.eyes) do e.p:Destroy() end
+	V.drop(T.body) V.drop(T.mouth)
+	for _, e in ipairs(T.eyes) do V.drop(e) end
 end
 
 local held, flying, acted = {}, {}, setmetatable({}, { __mode = "k" })
@@ -361,7 +361,7 @@ function M.squirt(char) -- the bottle; on your own screen it starts with the key
 		a.CFrame = CFrame.lookAt(cf * V3(0, s, 0), cf * V3(0, s * 2, 0))
 		jet.Rate, jet.Enabled = press and 90 or 0, press
 	end, function()
-		q.p:Destroy()
+		V.drop(q)
 		FX.stopEmit(a, 0.6)
 	end)
 end
@@ -373,12 +373,13 @@ local function patchCF(S, along, side, lift)
 	local n = S.right:Cross(f)
 	return CFrame.fromMatrix(V3(p.X, y, p.Z) + n * lift, S.right, n)
 end
-function M.slick(char, start, dir, heights, shadow)
+function M.slick(char, start, dir, heights, shadow, secs)
 	local look = lookOf(shadow)
 	if char and not shadow then M.squirt(char) end
 	local S = { start = start, dir = dir, right = V3(-dir.Z, 0, dir.X), heights = heights }
 	if bits.far(start, 320) then return end
 	local rule = Rules.SLICK
+	secs = secs or rule.time
 	local L = (#heights - 1) * rule.step
 	local patches = {}
 	local function patch(along, side, x, z)
@@ -399,9 +400,9 @@ function M.slick(char, start, dir, heights, shadow)
 	local done = false
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local job
-	job = FX.run(rule.time + 0.6, function(_, t)
+	job = FX.run(secs + 0.6, function(_, t)
 		local g = min(1, t / rule.grow)
-		local gone = FX.smooth((t - rule.time + 0.1) / 0.7)
+		local gone = FX.smooth((t - secs + 0.1) / 0.7)
 		if t < rule.grow + 0.35 or gone > 0 then
 			for _, p in ipairs(patches) do
 				local k = clamp((t - p.t) / 0.16, 0, 1)
@@ -418,7 +419,7 @@ function M.slick(char, start, dir, heights, shadow)
 		end
 		-- the hero skates on it
 		if not shadow and hum and root and root.Parent then
-			local on = t < rule.time and hum.Health > 0 and hum.MoveDirection.Magnitude > 0.1 and hum.FloorMaterial ~= Enum.Material.Air and Rules.isOn(S, root.Position, t)
+			local on = t < secs and hum.Health > 0 and hum.MoveDirection.Magnitude > 0.1 and hum.FloorMaterial ~= Enum.Material.Air and Rules.isOn(S, root.Position, t)
 			if on and not skate then
 				skate = V.pose(char, SKATE, function(name, c, s) -- pushes off with one leg after the other
 					local k = sin(s * 8)
@@ -441,7 +442,7 @@ function M.slick(char, start, dir, heights, shadow)
 	end, function()
 		if skate then skate.stop() end
 		rope:kill()
-		for _, p in ipairs(patches) do p.q.p:Destroy() end
+		for _, p in ipairs(patches) do V.drop(p.q) end
 	end)
 end
 local slipped = setmetatable({}, { __mode = "k" })
@@ -501,8 +502,8 @@ function M.bunch(char, at, shadow) -- at: what it is aimed at
 			V.put(q, facing(at2, look2) * A(0, 0, sin(t * 30 + i * 2) * 0.16), 0.72 * near * min(1, s) * (1 + 0.06 * sin(t * 26 + i)))
 		end
 	end, function()
-		B.stalk.p:Destroy()
-		for _, q in pairs(B.fruit) do q.p:Destroy() end
+		V.drop(B.stalk)
+		for _, q in pairs(B.fruit) do V.drop(q) end
 		if bunches[char] == B then bunches[char] = nil end
 	end)
 end
@@ -514,7 +515,7 @@ function M.cherry(char, id, i, from, v, shadow) -- the ith shot
 	if B and B.cf then
 		start = (B.cf * place(n, B.s)).Position
 		local q = B.fruit[n]
-		if q then B.fruit[n] = nil q.p:Destroy() end
+		if q then B.fruit[n] = nil V.drop(q) end
 		B.kick = 1
 		V.fling("ccDrop", look.juice, start, 2, { size = 0.26, power = 11, up = 0.4, life = 0.35, push = v.Unit * 8 })
 	end
@@ -526,7 +527,7 @@ function M.cherry(char, id, i, from, v, shadow) -- the ith shot
 		F.pos = from + v * t + G * (t * t / 2) + gap * (1 - FX.smooth(t / 0.12))
 		V.put(F.q, facing(F.pos, v) * A(0, 0, t * 15 * (i % 2 == 0 and 1 or -1)), 0.8 + 0.25 * min(1, t * 8))
 	end, function()
-		F.q.p:Destroy()
+		V.drop(F.q)
 		cherries[id] = nil
 	end)
 	F.trail = FX.ribbon(function() return F.pos end, Rules.CHERRY.time + 0.05, { look.juice2, look.juice }, 0.7, 0.13, { glow = 1.7, fade = 0.15 })

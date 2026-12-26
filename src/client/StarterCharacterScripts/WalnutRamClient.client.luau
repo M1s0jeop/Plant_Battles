@@ -1,7 +1,7 @@
 -- WalnutRamClient: Shellbreaker. Hold the key to brace behind the shield (the ground shows the way, and what will break lights up), let go to
 -- charge, steer with the camera, press again to stop with a slam. Right mouse button while bracing: never mind.
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local UIS = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- keys, and the buttons on a phone
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -17,7 +17,11 @@ local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
 local function myKey()
 	for slot, id in pairs(_G.EquippedAbilities or {}) do if id == "walnut_ram" then return KEYS[slot] end end
 end
-local lastUsed = -RAM.cooldown
+local COOLDOWN = RAM.cooldown
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades")) -- upgrades count at once
+local myself = game:GetService("Players").LocalPlayer
+myself:GetAttributeChangedSignal(Up.key("walnut_ram")):Connect(Up.live(myself, "walnut_ram", COOLDOWN, function(v) COOLDOWN = v end))
+local lastUsed = -COOLDOWN
 local held, since = nil, 0 -- the key that is down
 local rush -- { dir, speed, till, mover, broken, from }
 local ghosts = {} -- [part] = when: things that are about to break do not stop you
@@ -27,6 +31,8 @@ local fov
 local function giant() return char:GetAttribute("WalnutHelmetActive") == true end
 local function stopped() return char:GetAttribute("VineRooted") or char:GetAttribute("RubyRooted") or char:GetAttribute("WalnutStunned") or char:GetAttribute("CombatStunned") or char:GetAttribute("CannonForm") or char:GetAttribute("FlytrapForm") or char:GetAttribute("SunForm") end
 local function aim()
+	local there = UIS.flat(char, 60) -- on a phone: where your finger pulls to, or the next enemy
+	if there then return there end
 	local d = workspace.CurrentCamera.CFrame.LookVector * FLAT
 	return d.Magnitude > 0.01 and d.Unit or (root.CFrame.LookVector * FLAT).Unit
 end
@@ -64,7 +70,7 @@ local function drawView()
 	local w = big and 1.35 or 1
 	local dir, k = aim(), Rules.charge(os.clock() - since, big)
 	local side = V3(-dir.Z, 0, dir.X)
-	local from, dist = feet() + UP * 0.25, Rules.mix(RAM.dist, k)
+	local from, dist = feet() + UP * 0.25, Rules.mix(RAM.dist, k) * Up.sp(myself, "walnut_ram")
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + dir)
 	local mid = from + dir * dist / 2
 	for s, p in pairs({ [-1] = view.left, [1] = view.right }) do
@@ -165,7 +171,7 @@ UIS.InputBegan:Connect(function(input, processed)
 		if os.clock() - rush.from > 0.15 then WalnutRam:FireServer("SlamCancel") end
 		return
 	end
-	if held or tick() - lastUsed < RAM.cooldown or stopped() then return end
+	if held or tick() - lastUsed < COOLDOWN or stopped() then return end
 	held, since = input.KeyCode, os.clock()
 	startView()
 	WalnutRam:FireServer("BraceStart")
@@ -200,7 +206,7 @@ WalnutRam.OnClientEvent:Connect(function(what, a, b, c)
 	elseif what == "RushEnd" then
 		endRush()
 		if c and hum.Health > 0 then root.AssemblyLinearVelocity = c * 15 + UP * 16 end -- bounces off the rock
-		lastUsed = tick() - (RAM.cooldown - a)
+		lastUsed = tick() - (COOLDOWN - a)
 		if b then tag, tagTill = "[" .. b .. "]", tick() + 1.6 end
 	end
 end)
@@ -240,7 +246,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
-	local show = { lastUsed = lastUsed, cd = RAM.cooldown, stackText = tick() < tagTill and tag or nil }
+	local show = { lastUsed = lastUsed, cd = COOLDOWN, stackText = tick() < tagTill and tag or nil }
 	if held then show = { lastUsed = tick(), cd = 0, stackText = string.format(giant() and "[GIANT %d%%]" or "[CHARGE %d%%]", Rules.charge(os.clock() - since, giant()) * 100) }
 	elseif rush then show = { lastUsed = tick(), cd = 0, stackText = rush.broken > 0 and "[x" .. rush.broken .. " SLAM!]" or "[SLAM!]" } end
 	_G.AbilityCooldowns["walnut_ram"] = show

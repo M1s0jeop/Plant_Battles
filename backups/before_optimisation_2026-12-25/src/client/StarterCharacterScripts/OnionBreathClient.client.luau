@@ -1,0 +1,28 @@
+-- OnionBreathClient: the key for Onion Breath. The bites start at once on your own screen; the rules are in OnionBreathHandler, the look in
+-- OnionMoves, and what an enemy's stink does to your eyes in OnionClient.
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Onion = require(RS:WaitForChild("OnionMoves"))
+local OnionBreath = RS:WaitForChild("Abilities"):WaitForChild("OnionBreath")
+
+local character = script.Parent
+local COOLDOWN, BREATH_TIME = 12, 6 -- as in OnionBreathHandler
+local KEYS = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F }
+local lastUsed = -COOLDOWN
+local function myKey()
+	for s, id in pairs(_G.EquippedAbilities or {}) do if id == "onion_breath" then return KEYS[s] end end
+	return nil
+end
+RunService.Heartbeat:Connect(function()
+	_G.AbilityCooldowns = _G.AbilityCooldowns or {}
+	_G.AbilityCooldowns.onion_breath = { lastUsed = lastUsed, cd = COOLDOWN }
+end)
+UIS.InputBegan:Connect(function(input, processed)
+	if processed or input.KeyCode ~= myKey() or tick() - lastUsed < COOLDOWN then return end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+	lastUsed = tick()
+	OnionBreath:FireServer()
+	Onion.breath(character, BREATH_TIME)
+end)

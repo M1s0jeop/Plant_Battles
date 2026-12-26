@@ -299,7 +299,7 @@ end
 -- the ability you threw at it last: the last slot key that really did something
 local SLOT = { [Enum.KeyCode.Q] = 1, [Enum.KeyCode.E] = 2, [Enum.KeyCode.R] = 3, [Enum.KeyCode.F] = 4 }
 local pressed, pressedAt = nil, 0
-UIS.InputBegan:Connect(function(i, processed)
+require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")).InputBegan:Connect(function(i, processed)
 	local id = not processed and SLOT[i.KeyCode] and (_G.EquippedAbilities or {})[SLOT[i.KeyCode]]
 	if not id then return end
 	local c = (_G.AbilityCooldowns or {})[id]

@@ -8,16 +8,31 @@
 --   _G.AddNectar(player, amount, why, position)   position: where the drops fly from on the player's screen
 --   _G.SkinData(player)                           { owned = { [plant] = { id, … } }, worn = { [plant] = id } }, changed by SkinHandler
 --   _G.SkinPaid(player, price)                    takes the nectar and saves, false if there is not enough
+-- and the main weapons with their eggs, for the same reason (WeaponHandler, WeaponRules):
+--   _G.WeaponData(player)                         { owned = { id, … }, worn = id, eggs = { [egg] = how many } }
+--   _G.WeaponChanged(player, now)                 tell everybody; now: save at once
+--   _G.AddEgg(player, egg, position, quiet)       position: where it flies from on the player's screen
+-- and the level with everything upgrade points were put into (LevelService, Upgrades):
+--   _G.AddXP(player, amount)                      levels up and hands out what a level gives
+--   _G.LevelData(player)                          { xp, up = { [id] = { a, b, c } } }, changed by LevelService
+--   _G.Points(player)                             upgrade points left
+-- Also here: the Surprise Pod (Quests.Pod, drawn by PodClient) and whether Pip still shows the player around (GuideClient).
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
+local Analytics = game:GetService("AnalyticsService")
+local inStudio = game:GetService("RunService"):IsStudio()
 
 local Quests = require(RS:WaitForChild("Quests"))
 local Prog = require(RS:WaitForChild("PlantProgression"))
+local Up = require(RS:WaitForChild("Upgrades"))
 local Skins = require(RS:WaitForChild("PlantSkins"))
+local Weapons = require(RS:WaitForChild("WeaponRules"))
+local EggEvent = RS:WaitForChild("WeaponRemotes"):WaitForChild("Egg")
 local remotes = RS:WaitForChild("QuestRemotes")
 local Drops = remotes:WaitForChild("Nectar")
+local LevelUp = remotes:WaitForChild("LevelUp")
 local Sync, Claim, Dev = remotes:WaitForChild("Sync"), remotes:WaitForChild("Claim"), remotes:WaitForChild("DevFinish")
 
 local store
@@ -31,9 +46,15 @@ local data, canSave, snapshots, dirty = {}, {}, {}, {}
 local lastGold, questGold = {}, {}
 local lastParry = setmetatable({}, { __mode = "k" })
 
+-- How far new players get, for Creator Hub > Analytics > Funnels. 1 = joined, 2 to 9 = the eight first quests, 10 = the chest
+local function reached(plr, step, name)
+	if inStudio or plr:GetAttribute("DevMode") then return end
+	pcall(function() Analytics:LogOnboardingFunnelStepEvent(plr, step, name) end)
+end
+
 ------------------------------------------------------------ one player's progress
 local function fresh()
-	local d = { v = 1, nectar = 0, done = 0, chest = false, skins = { owned = {}, worn = {} } }
+	local d = { v = 2, nectar = 0, done = 0, chest = false, skins = { owned = {}, worn = {} }, weapons = { owned = { Weapons.START }, worn = Weapons.START, eggs = {} }, lvl = { xp = 0, up = {} } }
 	for _, c in ipairs(CHAINS) do d[c] = { s = 1, p = { v = 0 }, n = { v = 0 } } end -- step, progress, what already counts for the step after it
 	return d
 end
@@ -98,7 +119,7 @@ end
 
 ------------------------------------------------------------ telling the player
 local function view(plr, d)
-	local out = { nectar = d.nectar, done = d.done, chest = d.chest, dev = plr:GetAttribute("DevMode") == true }
+	local out = { nectar = d.nectar, done = d.done, chest = d.chest, dev = plr:GetAttribute("DevMode") == true, pip = d.pip, pod = d.pod }
 	for _, c in ipairs(CHAINS) do out[c] = { s = d[c].s, v = d[c].p.v, set = d[c].p.set } end
 	if d.Daily and d.chest then
 		out.Daily = { ids = d.Daily.ids, chest = d.Daily.chest, ends = (d.Daily.day + 1) * 86400, q = {} }
@@ -111,6 +132,29 @@ local function dress(plr, d) -- everybody can read what somebody wears (PlantSki
 		local id = d.skins.worn[plant]
 		plr:SetAttribute(Skins.attribute(plant), id and Skins.find(plant, id) and id or nil)
 	end
+	local w, n = d.weapons, 0
+	for _, e in ipairs(Weapons.EGG_ORDER) do n += w.eggs[e] or 0 end
+	local mine = Weapons.Weapons[w.worn] and (table.find(w.owned, w.worn) or plr:GetAttribute("DevMode"))
+	plr:SetAttribute("Weapon", mine and w.worn or Weapons.START)
+	plr:SetAttribute("EggCount", n)
+	plr:SetAttribute("MenusHidden", d.menus or "") -- Drawer
+end
+local function points(d)
+	local n = Up.points((Up.at(d.lvl.xp))) + (d.lvl.play or 0)
+	for _, u in pairs(d.lvl.up) do n -= u[1] + u[2] + u[3] end
+	return n
+end
+local function dressLevel(plr, d) -- everybody can read it (Upgrades.lv)
+	local level, xp, need = Up.at(d.lvl.xp)
+	plr:SetAttribute("LevelXP", xp)
+	plr:SetAttribute("LevelNeed", need)
+	plr:SetAttribute("Level", level)
+	plr:SetAttribute("UpPoints", points(d))
+	for id in pairs(Up.Rows) do
+		local u = d.lvl.up[id]
+		local gift = _G.PlantGift and _G.PlantGift(plr, id) or "" -- a Mega or Tiny plant (GardenService)
+		plr:SetAttribute(Up.key(id), (u or gift ~= "") and (u and string.format("%d%d%d", u[1], u[2], u[3]) or "000") .. gift or nil)
+	end
 end
 local function changed(plr)
 	if dirty[plr] then return end
@@ -120,9 +164,11 @@ local function changed(plr)
 		local d = data[plr]
 		if not d or not plr.Parent then return end
 		plr:SetAttribute("NectarJar", d.nectar)
+		plr:SetAttribute("Newcomer", not d.chest or nil) -- creatures hit half as hard until the first chapter is done
 		local stat = plr:FindFirstChild("leaderstats") and plr.leaderstats:FindFirstChild("Nectar")
 		if stat then stat.Value = d.nectar end
 		dress(plr, d)
+		dressLevel(plr, d)
 		Sync:FireClient(plr, view(plr, d))
 	end)
 end
@@ -131,7 +177,17 @@ function _G.AddNectar(plr, n, why, at)
 	local d = data[plr]
 	if not d or not n or n <= 0 then return end
 	d.nectar += n
+	if _G.TopAdd then _G.TopAdd(plr, "nectar", n) end -- leaderboard
 	Drops:FireClient(plr, n, why, at)
+	changed(plr)
+end
+
+function _G.WeaponData(plr) return data[plr] and data[plr].weapons end
+function _G.AddEgg(plr, egg, at, quiet)
+	local d = data[plr]
+	if not d or not Weapons.Eggs[egg] then return end
+	d.weapons.eggs[egg] = (d.weapons.eggs[egg] or 0) + 1
+	if not quiet then EggEvent:FireClient(plr, egg, at) end
 	changed(plr)
 end
 
@@ -173,6 +229,8 @@ function _G.QuestEvent(plr, kind, n, info)
 			if q and not d.Daily.q[i].got then hit = count(q, d.Daily.q[i].p, kind, n, info) or hit end
 		end
 	end
+	local xp = Up.xpFor(kind, n, info)
+	if xp > 0 then _G.AddXP(plr, xp) end
 	if hit then changed(plr) end
 end
 _G.QuestGarden = refreshGarden
@@ -201,14 +259,19 @@ function _G.QuestKill(model, hum, last)
 	local f = fights[model]
 	fights[model] = nil
 	if f then clearClocks(f) end
-	if not boss and not who then return end
+	if not boss and not who or model:GetAttribute("Fled") then return end
+	local rush = model:GetAttribute("Rush") -- from a mob rush: "Small" ones do not drop nectar or eggs one by one, MobRush pays for them all together
 	local lucky = {}
 	if last and not model:GetAttribute("Boomed") then lucky[last] = true end -- a Fuseling that blew itself up is nobody's work
-	for plr, dmg in pairs(f and f.by or {}) do if plr.Parent and dmg >= hum.MaxHealth * HELPED then lucky[plr] = true end end
+	for plr, dmg in pairs(f and f.by or {}) do if plr.Parent and dmg >= hum.MaxHealth * (rush == "Giant" and 0.05 or HELPED) then lucky[plr] = true end end
 	local pay = boss and (BOSS_NECTAR[boss] or 30) or math.clamp(math.floor(hum.MaxHealth / 60 + 0.5), 1, 3)
 	local body = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
 	for plr in pairs(lucky) do
-		if boss or hum.MaxHealth >= 40 or math.random() < 0.5 then _G.AddNectar(plr, pay, "kill", body and body.Position) end -- the tiny ones only every other time
+		if rush and _G.RushKill then _G.RushKill(plr, rush) end
+		if rush ~= "Small" and (boss or hum.MaxHealth >= 40 or math.random() < 0.5) then _G.AddNectar(plr, pay, "kill", body and body.Position) end -- the tiny ones only every other time
+		local egg = not boss and rush ~= "Small" and hum.MaxHealth >= 40 and Weapons.pick(Weapons.Drops.creature) -- the egg of a boss lies on the ground for everybody (EggDrops)
+		if egg then _G.AddEgg(plr, egg, body and body.Position) end
+		_G.AddXP(plr, boss and Up.XP.boss or Up.xpKill(hum.MaxHealth))
 		if boss then
 			_G.QuestEvent(plr, "boss", 1, { who = boss, seconds = f and workspace:GetServerTimeNow() - f.start or 0 })
 		else
@@ -227,27 +290,65 @@ end)
 
 ------------------------------------------------------------ rewards
 local function give(plr, d, r)
-	local out = { gold = r.gold, nectar = r.nectar, pack = r.pack }
+	local out = { gold = r.gold, nectar = r.nectar, pack = r.pack, egg = r.egg }
 	local gold = plr:FindFirstChild("leaderstats") and plr.leaderstats:FindFirstChild("Gold")
 	if r.gold and gold then
 		questGold[plr] = (questGold[plr] or 0) + r.gold -- so it does not count as earned
 		gold.Value += r.gold
 	end
-	if r.nectar then d.nectar += r.nectar end
+	if r.nectar then
+		d.nectar += r.nectar
+		if _G.TopAdd then _G.TopAdd(plr, "nectar", r.nectar) end
+	end
 	if r.pack then _G.AddPack(plr, r.pack, 1) end
+	if r.egg then _G.AddEgg(plr, r.egg, nil, true) end
 	return out
+end
+function _G.LevelData(plr) return data[plr] and data[plr].lvl end
+function _G.Points(plr) return data[plr] and points(data[plr]) or 0 end
+function _G.LevelChanged(plr)
+	if not data[plr] then return end
+	dressLevel(plr, data[plr])
+	changed(plr)
+end
+function _G.AddXP(plr, n)
+	local d = data[plr]
+	if not d or not (n > 0) then return end
+	local before = Up.at(d.lvl.xp)
+	d.lvl.xp += math.floor(n + 0.5)
+	local after = Up.at(d.lvl.xp)
+	for level = before + 1, after do
+		local r = Up.reward(level)
+		give(plr, d, r)
+		LevelUp:FireClient(plr, level, r)
+	end
+	if after > before then
+		dressLevel(plr, d)
+		task.delay(1, _G.QuestSave, plr)
+	end
+	changed(plr)
 end
 local function collect(plr, d, slot)
 	if slot == "Chest" then
 		if d.chest or open(d, "First") then return end
 		d.chest = true
+		reached(plr, #Quests.First.steps + 2, "First chapter done")
 		rollDay(plr, d)
 		return give(plr, d, Quests.First.chest)
+	elseif slot == "Pod" then
+		local pod = d.pod
+		if os.time() < pod.ready or not _G.GetPlayerGarden(plr) then return end
+		local r = Quests.Pod[Quests.podDay(pod.n)]
+		pod.n, pod.ready = pod.n + 1, os.time() + Quests.POD_TIME
+		if not inStudio then pcall(function() Analytics:LogCustomEvent(plr, "PodOpened", pod.n) end) end
+		task.delay(1, _G.QuestSave, plr)
+		return give(plr, d, r)
 	elseif table.find(CHAINS, slot) then
 		if not open(d, slot) then return end
 		local c = d[slot]
 		local q = quest(slot, c.s)
 		if not finished(q, c.p) then return end
+		if slot == "First" then reached(plr, c.s + 1, q.title) end
 		c.s, c.p, c.n = c.s + 1, c.n, { v = 0 }
 		d.done += 1
 		return give(plr, d, q.reward)
@@ -272,6 +373,7 @@ Claim.OnServerInvoke = function(plr, slot)
 	if not d or type(slot) ~= "string" or not gardenOf(plr) then return end -- without a loaded garden a pack would get lost
 	local got = collect(plr, d, slot)
 	if got then
+		_G.AddXP(plr, Up.XP[slot] or slot:match("^Day%d") and Up.XP.day or Up.XP.quest)
 		refreshGarden(plr)
 		changed(plr)
 	end
@@ -321,8 +423,31 @@ local function load(plr)
 	canSave[plr] = ok -- never write over something that could not be read
 	if not ok then warn("[QuestService] could not load quests of " .. plr.UserId .. ": " .. tostring(saved)) end
 	local d = fresh()
-	if type(saved) == "table" then for k, v in pairs(saved) do d[k] = v end end
+	if type(saved) == "table" then
+		for k, v in pairs(saved) do d[k] = v end
+		if not saved.lvl and (d.done > 0 or d.chest) then -- 2026-12-26: whoever played before there were levels keeps all slots, and gets the points for what is done
+			local steps = d.chest and #Quests.First.steps or math.min(d.done, #Quests.First.steps)
+			d.lvl = { up = {}, xp = math.max(Up.total(Up.KEEP), steps * Up.XP.First + (d.done - steps) * Up.XP.quest + (d.chest and Up.XP.Chest or 0)) }
+		end
+	end
+	d.lvl.up = d.lvl.up or {}
+	if d.v < 2 then -- 2026-12-25: opening a pack moved from the seventh to the second place. Nobody has to do anything twice
+		local was = d.First.s
+		d.First.s = ({ 1, 3, 4, 5, 6, 7, 8 })[was] or was
+		d.First.n = { v = 0 }
+		if was == 7 then d.First.p = { v = 0 } end
+		d.v = 2
+	end
+	d.pod = d.pod or { n = 0, ready = os.time() + Quests.POD_TIME }
+	if ok and saved == nil then reached(plr, 1, "Joined") end
 	d.skins.owned, d.skins.worn = d.skins.owned or {}, d.skins.worn or {}
+	local w = d.weapons
+	w.owned, w.eggs = w.owned or { Weapons.START }, w.eggs or {}
+	if not table.find(w.owned, Weapons.START) then table.insert(w.owned, 1, Weapons.START) end
+	if not w.gift then -- everybody's first egg
+		w.gift = true
+		w.eggs.Speckled = (w.eggs.Speckled or 0) + 1
+	end
 	data[plr] = d
 end
 local function save(plr)
@@ -333,8 +458,16 @@ local function save(plr)
 	if not ok then warn("[QuestService] could not save: " .. tostring(err)) end
 end
 
+_G.QuestSave = save
+
 function _G.SkinData(plr) return data[plr] and data[plr].skins end
 function _G.SkinChanged(plr) if data[plr] then dress(plr, data[plr]) changed(plr) end end
+function _G.WeaponChanged(plr, now)
+	if not data[plr] then return end
+	dress(plr, data[plr])
+	changed(plr)
+	if now then task.delay(1, save, plr) end
+end
 function _G.SkinPaid(plr, price)
 	local d = data[plr]
 	if not d or d.nectar < price then return false end
@@ -354,6 +487,8 @@ local function join(plr)
 			if not snapshots[plr] then
 				snapshots[plr] = copy(data[plr])
 				data[plr].nectar = PLAY_NECTAR
+				data[plr].weapons.eggs = { Speckled = 9, Meadow = 9, Golden = 9 }
+				data[plr].lvl.xp, data[plr].lvl.play = math.max(data[plr].lvl.xp, Up.total(30)), 700 -- enough for everything
 			end
 		elseif snapshots[plr] then
 			data[plr], snapshots[plr] = snapshots[plr], nil
@@ -384,11 +519,32 @@ game:BindToClose(function()
 end)
 Sync.OnServerEvent:Connect(function(plr) if data[plr] then changed(plr) end end) -- a screen that is ready asks for it
 
+-- Pip: "on" and "off" are remembered, "broke" asks for help: no pack, no seed and not enough gold to buy one would be the end of the tutorial
+remotes:WaitForChild("Pip").OnServerEvent:Connect(function(plr, what, left, right)
+	local d = data[plr]
+	if not d then return end
+	if what == "menus" then -- which buttons are pushed off the screen
+		d.menus = (left == true and "L" or "") .. (right == true and "R" or "")
+		if snapshots[plr] then snapshots[plr].menus = d.menus end
+		return
+	end
+	if what == "on" or what == "off" then
+		d.pip = what
+		changed(plr)
+	elseif what == "broke" and (d.First.s == 2 or d.First.s == 3) and d.First.p.v < 1 and _G.HasNothingToPlant(plr) then
+		local gold = plr:FindFirstChild("leaderstats") and plr.leaderstats:FindFirstChild("Gold")
+		for _, r in ipairs(Prog.PACK_ORDER) do if (plr:GetAttribute("Pack" .. r) or 0) > 0 then return end end
+		if gold and gold.Value < Prog.PACKS.Common.price then _G.AddPack(plr, "Common", 1) end
+	end
+end)
+
 -- dev mode only: finish what is being worked on, to look at everything quickly
 Dev.OnServerEvent:Connect(function(plr, slot)
 	local d = data[plr]
 	if not d or not plr:GetAttribute("DevMode") or type(slot) ~= "string" then return end
-	if table.find(CHAINS, slot) and open(d, slot) then
+	if slot == "Pod" then
+		d.pod.ready = os.time()
+	elseif table.find(CHAINS, slot) and open(d, slot) then
 		d[slot].p.v = quest(slot, d[slot].s).need
 	elseif d.Daily and string.match(slot, "^Day[123]$") then
 		local i = tonumber(slot:sub(4))

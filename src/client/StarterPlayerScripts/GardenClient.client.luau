@@ -1,10 +1,12 @@
--- GardenClient v6: Walk-to-Gate Claiming (no opening picker modal),
--- Crafted Claimed Fence & Gate Visuals (lanterns, wood trim, planters, vines, pergola bunting),
--- Live 3D Gate Signs & Beacons, Custom [E]/Click Gate Prompt, Seed Vault & Placement Bounds.
+-- GardenClient: claiming a garden at its gate (signs, light beacons, [E] signs that can be tapped), the seed vault, planting,
+-- and making the garden bigger at the wooden sign in the back (askExpand, the scene in openRow).
+-- What the gardens look like and where a plant may stand is in GardenPlots; the server builds them.
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+local Keys = require(game:GetService("ReplicatedStorage"):WaitForChild("Keys")) -- phone or not, and how big its screen is
+local function press() return Keys.touch() and "tap its sign" or "press [E]" end
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
@@ -15,6 +17,7 @@ local mouse = player:GetMouse()
 local camera = workspace.CurrentCamera
 local Prog = require(RS:WaitForChild("PlantProgression"))
 local UI = require(RS:WaitForChild("PlantUIKit"))
+local Plots = require(RS:WaitForChild("GardenPlots"))
 local P = UI.Palette
 
 local Remotes = RS:WaitForChild("GardenRemotes")
@@ -23,6 +26,7 @@ local WaterPlant = Remotes:WaitForChild("WaterPlant")
 local GardenSync = Remotes:WaitForChild("GardenSync")
 local RequestGarden = Remotes:WaitForChild("RequestGarden")
 local ClaimGarden = Remotes:WaitForChild("ClaimGarden")
+local ExpandGarden = Remotes:WaitForChild("ExpandGarden")
 
 local NUM_GARDENS = 6
 
@@ -30,7 +34,7 @@ local state = {
 	seeds = {},
 	plants = {},
 	garden = nil,
-	bounds = nil,
+	rows = 1, -- how many rows of beds are open
 	unlocked = {},
 	claimedGardens = {},
 	claimedOwners = {},
@@ -47,7 +51,6 @@ fxFolder.Parent = workspace
 local pulseRings = {}          -- { part = BasePart, baseTrans = number, isMine = boolean }
 local pulseBeacons = {}        -- { part = BasePart, baseTrans = number }
 local signGuis = {}            -- [gardenIndex] = BillboardGui
-local savedFenceOriginals = {} -- [BasePart] = { color, material, topSurface }
 local activePromptGui = nil
 local activePromptObj = nil
 local activePromptHighlights = {}
@@ -62,26 +65,7 @@ end
 local function getGateCoords(i)
 	local gardens = getGardensFolder()
 	local plot = gardens and gardens:FindFirstChild("Garden_" .. i)
-	if not plot then return nil end
-	local bed = plot:FindFirstChild("SoilBed")
-	local signAnchor = plot:FindFirstChild("SignAnchor")
-	local claimAnchor = plot:FindFirstChild("ClaimAnchor")
-	local topY = bed and (bed.Position.Y + bed.Size.Y * 0.5) or 3.5
-	local gateZ = (signAnchor and signAnchor.Position.Z) or (bed and bed.Position.Z) or 212
-	local isWest = bed and (bed.Position.X < 0) or (i <= 3)
-	local claimX = (claimAnchor and claimAnchor.Position.X) or (isWest and -54.2 or 54.2)
-	local signX = (signAnchor and signAnchor.Position.X) or (isWest and -57.6 or 57.6)
-	return {
-		plot = plot,
-		bed = bed,
-		signAnchor = signAnchor,
-		claimAnchor = claimAnchor,
-		topY = topY,
-		gateZ = gateZ,
-		claimPos = Vector3.new(claimX, topY, gateZ),
-		signPos = Vector3.new(signX, topY + 10.8, gateZ),
-		isWest = isWest,
-	}
+	return plot and { plot = plot, claimPos = Plots.frame(i) * Vector3.new(0, 0, -3.4) }
 end
 
 local function countTotalSeeds()
@@ -157,7 +141,7 @@ local sub = Instance.new("TextLabel", modal.body)
 sub.Size = UDim2.new(1, -36, 0, 20)
 sub.Position = UDim2.new(0, 18, 0, 46)
 sub.BackgroundTransparency = 1
-sub.Text = "Click a seed packet below, then plant it inside your garden!"
+sub.Text = (Keys.touch() and "Tap" or "Click") .. " a seed packet below, then plant it inside your garden!"
 sub.TextXAlignment = Enum.TextXAlignment.Left
 sub.TextSize = 13
 sub.Font = UI.FontBody
@@ -187,7 +171,7 @@ local vcnLbl = Instance.new("TextLabel", vcnFace)
 vcnLbl.Size = UDim2.new(1, -24, 1, 0)
 vcnLbl.Position = UDim2.new(0, 12, 0, 0)
 vcnLbl.BackgroundTransparency = 1
-vcnLbl.Text = "Walk to any glowing garden gate & press [E] to claim a plot first!"
+vcnLbl.Text = "Walk to any glowing garden gate & " .. press() .. " to claim a plot first!"
 vcnLbl.TextXAlignment = Enum.TextXAlignment.Center
 vcnLbl.Font = UI.FontDisplay
 vcnLbl.TextSize = 14
@@ -290,11 +274,17 @@ local function makeCartoonBanner(screenGui, text, opts)
 	local shell = Instance.new("Frame", screenGui)
 	shell.Name = "BannerShell"
 	shell.AnchorPoint = Vector2.new(0.5, 0)
-	shell.Position = UDim2.new(0.5, 0, 0, opts.topY or 20)
-	shell.Size = UDim2.new(0, opts.width or 580, 0, opts.height or 48)
+	shell.Position = UDim2.new(0.5, 0, 0, 12)
+	local wide = game:GetService("TextService"):GetTextSize(text, 16, UI.FontDisplay, Vector2.new(2000, 40)).X
+	shell.Size = UDim2.fromOffset(math.clamp(wide + 100, 290, 520), 38) -- only as big as its words
+	Instance.new("UIScale", shell).Scale = Keys.touch() and 0.62 * Keys.screen() or 0.85
 	shell.BackgroundColor3 = opts.lipColor or P.EmeraldLip
 	shell.BorderSizePixel = 0
 	shell.ZIndex = 10
+	if Keys.touch() then -- below the row of bars
+		local k = Keys.screen()
+		shell.Position = UDim2.new(0.5, 33 * k, 0, 62 * k)
+	end
 	UI.addCorner(shell, 14)
 	UI.addStroke(shell, 3, P.Ink)
 
@@ -327,43 +317,9 @@ local function makeCartoonBanner(screenGui, text, opts)
 	return h, face, shell
 end
 
--- Toast notification (celebratory claim feedback!)
-local toastToken = 0
-local toastGui = pg:FindFirstChild("GardenClaimToastGui")
-if toastGui then toastGui:Destroy() end
-toastGui = Instance.new("ScreenGui")
-toastGui.Name = "GardenClaimToastGui"
-toastGui.IgnoreGuiInset = true
-toastGui.ResetOnSpawn = false
-toastGui.DisplayOrder = 70
-toastGui.Enabled = false
-toastGui.Parent = pg
-
+-- Messages are said by BloomHUD (_G.Say), short and out of the way
 local function showClaimToast(gardenIdx)
-	toastToken += 1
-	local myToken = toastToken
-	for _, ch in ipairs(toastGui:GetChildren()) do ch:Destroy() end
-
-	local totalSeeds = countTotalSeeds()
-	local msg = (totalSeeds > 0)
-		and string.format("★ GARDEN #%d CLAIMED! Open SEEDS to plant! ★", gardenIdx)
-		or string.format("★ GARDEN #%d CLAIMED! Visit SHOP to buy Seed Packs! ★", gardenIdx)
-
-	local _, _, shell = makeCartoonBanner(toastGui, msg, {
-		width = 600,
-		height = 52,
-		topY = 22,
-		lipColor = P.GoldLip,
-		topColor = UI.lighten(P.GoldFace, 0.18),
-		botColor = P.GoldFace,
-		textColor = P.White,
-	})
-	toastGui.Enabled = true
-
-	shell.Position = UDim2.new(0.5, 0, 0, -64)
-	TweenService:Create(shell, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, 22),
-	}):Play()
+	if _G.Say then _G.Say(countTotalSeeds() > 0 and "Garden claimed! Open SEEDS" or "Garden claimed! Visit the SHOP", P.GoldLip, 2.8) end
 
 	-- Expanding emerald/gold burst ring at claimed gate
 	local coords = getGateCoords(gardenIdx)
@@ -389,326 +345,16 @@ local function showClaimToast(gardenIdx)
 		Debris:AddItem(burst, 0.72)
 	end
 
-	task.delay(4.0, function()
-		if toastToken ~= myToken then return end
-		local tw = TweenService:Create(shell, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0, -64),
-		})
-		tw:Play()
-		tw.Completed:Connect(function()
-			if toastToken == myToken then toastGui.Enabled = false end
-		end)
-	end)
 end
 
 showInfoToast = function(msg)
-	toastToken += 1
-	local myToken = toastToken
-	for _, ch in ipairs(toastGui:GetChildren()) do ch:Destroy() end
-
-	local _, _, shell = makeCartoonBanner(toastGui, msg, {
-		width = 560,
-		height = 48,
-		topY = 22,
-		lipColor = P.GoldLip,
-		topColor = UI.lighten(P.GoldFace, 0.16),
-		botColor = P.GoldFace,
-		textColor = P.White,
-	})
-	toastGui.Enabled = true
-
-	shell.Position = UDim2.new(0.5, 0, 0, -64)
-	TweenService:Create(shell, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, 22),
-	}):Play()
-
-	task.delay(3.0, function()
-		if toastToken ~= myToken then return end
-		local tw = TweenService:Create(shell, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0, -64),
-		})
-		tw:Play()
-		tw.Completed:Connect(function()
-			if toastToken == myToken then toastGui.Enabled = false end
-		end)
-	end)
+	if _G.Say then _G.Say(msg, P.GoldLip, 2.4) end
 end
 
--- ============ 3D World Gate Signs, Beacons & Crafted Claimed Fence Visuals ============
-local function restoreFenceOriginal(part)
-	local orig = savedFenceOriginals[part]
-	if orig and part and part.Parent then
-		part.Color = orig.color
-		part.Material = orig.material
-		part.TopSurface = orig.topSurface
-	end
-end
-
-local function applyFenceStyle(part, color, material)
-	if not savedFenceOriginals[part] then
-		savedFenceOriginals[part] = {
-			color = part.Color,
-			material = part.Material,
-			topSurface = part.TopSurface,
-		}
-	end
-	part.Color = color
-	part.Material = material
-	part.TopSurface = Enum.SurfaceType.Smooth
-end
-
-local function addTrimPart(parent, cf, size, color, opts)
-	opts = opts or {}
-	local p = Instance.new(opts.wedge and "WedgePart" or "Part")
-	p.Name = opts.name or "FenceTrim"
-	p.Size = size
-	p.Color = color
-	p.Material = opts.material or (opts.studs and Enum.Material.Plastic or Enum.Material.SmoothPlastic)
-	local surf = opts.studs and Enum.SurfaceType.Studs or Enum.SurfaceType.Smooth
-	p.TopSurface = surf
-	p.BottomSurface = surf
-	if opts.studs then
-		p.LeftSurface = surf
-		p.RightSurface = surf
-		p.FrontSurface = surf
-		p.BackSurface = surf
-	end
-	p.Transparency = opts.transparency or 0
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = opts.castShadow == true
-	p.CFrame = cf
-	p.Parent = parent
-	return p
-end
-
-local function addLantern(parent, basePos, scale, isMine, withLight)
-	local s = scale or 1.0
-	local ironCol = Color3.fromRGB(52, 54, 58)
-	local glowCol = isMine and Color3.fromRGB(255, 224, 118) or Color3.fromRGB(238, 226, 198)
-	local roofCol = isMine and Color3.fromRGB(46, 132, 66) or Color3.fromRGB(72, 56, 46)
-
-	addTrimPart(parent, CFrame.new(basePos + Vector3.new(0, 0.10 * s, 0)), Vector3.new(1.10 * s, 0.20 * s, 1.10 * s), ironCol, {
-		name = "LanternBase",
-	})
-	local core = addTrimPart(parent, CFrame.new(basePos + Vector3.new(0, 0.68 * s, 0)), Vector3.new(0.76 * s, 0.96 * s, 0.76 * s), glowCol, {
-		name = "LanternCore", material = Enum.Material.Neon,
-	})
-	addTrimPart(parent, CFrame.new(basePos + Vector3.new(0, 1.26 * s, 0)), Vector3.new(1.36 * s, 0.24 * s, 1.36 * s), roofCol, {
-		name = "LanternRoof", castShadow = true,
-	})
-	addTrimPart(parent, CFrame.new(basePos + Vector3.new(0, 1.48 * s, 0)), Vector3.new(0.74 * s, 0.22 * s, 0.74 * s), ironCol, {
-		name = "LanternPeak",
-	})
-	if withLight and isMine then
-		local pl = Instance.new("PointLight")
-		pl.Name = "LanternLight"
-		pl.Color = Color3.fromRGB(255, 214, 128)
-		pl.Brightness = (s > 1.1) and 1.15 or 0.75
-		pl.Range = (s > 1.1) and 16 or 12
-		pl.Shadows = false
-		pl.Parent = core
-	end
-end
-
-local function addFlowerPlanter(parent, centerPos, isWest)
-	local woodCol = Color3.fromRGB(132, 80, 44)
-	local trimCol = Color3.fromRGB(88, 52, 28)
-	local soilCol = Color3.fromRGB(98, 64, 38)
-	local yaw = isWest and 0 or math.pi
-	local base = CFrame.new(centerPos) * CFrame.Angles(0, yaw, 0)
-
-	-- Crafted cedar planter box + bottom base trim
-	addTrimPart(parent, base * CFrame.new(0, 0.52, 0), Vector3.new(1.55, 1.04, 4.20), woodCol, {
-		name = "PlanterBox", material = Enum.Material.WoodPlanks, castShadow = true,
-	})
-	addTrimPart(parent, base * CFrame.new(0, 1.04, 0), Vector3.new(1.74, 0.20, 4.38), trimCol, {
-		name = "PlanterRim", material = Enum.Material.WoodPlanks,
-	})
-	addTrimPart(parent, base * CFrame.new(0, 1.10, 0), Vector3.new(1.30, 0.22, 3.84), soilCol, {
-		name = "PlanterSoil", studs = true,
-	})
-	-- 3 low-poly foliage tufts + bright garden blooms matching Grow-a-Garden plants
-	local bloomColors = {
-		Color3.fromRGB(255, 210, 42),
-		Color3.fromRGB(246, 94, 118),
-		Color3.fromRGB(255, 152, 68),
-	}
-	for i, dz in ipairs({ -1.25, 0, 1.25 }) do
-		addTrimPart(parent, base * CFrame.new(0, 1.44, dz) * CFrame.Angles(math.rad(6), math.rad(i * 28), 0), Vector3.new(0.92, 0.54, 0.92), (i == 2) and Color3.fromRGB(64, 168, 48) or Color3.fromRGB(92, 194, 56), {
-			name = "PlanterLeaf_" .. i,
-		})
-		addTrimPart(parent, base * CFrame.new(0, 1.84, dz) * CFrame.Angles(0, math.rad(i * 35), 0), Vector3.new(0.52, 0.34, 0.52), bloomColors[i], {
-			name = "PlanterBloom_" .. i,
-		})
-		addTrimPart(parent, base * CFrame.new(0, 2.04, dz), Vector3.new(0.24, 0.16, 0.24), Color3.fromRGB(255, 240, 146), {
-			name = "PlanterCenter_" .. i,
-		})
-	end
-end
-
-local function addRailVineCluster(parent, pos, yawDeg, bloomCol)
-	local base = CFrame.new(pos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	addTrimPart(parent, base * CFrame.new(0, 0.14, 0) * CFrame.Angles(0, math.rad(12), math.rad(-10)), Vector3.new(1.55, 0.32, 0.96), Color3.fromRGB(58, 156, 44), {
-		name = "RailVineMain",
-	})
-	addTrimPart(parent, base * CFrame.new(0.58, -0.14, 0.32) * CFrame.Angles(math.rad(18), math.rad(-15), math.rad(16)), Vector3.new(0.98, 0.28, 0.68), Color3.fromRGB(98, 196, 56), {
-		name = "RailVineDrapeA",
-	})
-	addTrimPart(parent, base * CFrame.new(-0.56, -0.18, -0.28) * CFrame.Angles(math.rad(-16), math.rad(20), math.rad(-18)), Vector3.new(0.88, 0.26, 0.64), Color3.fromRGB(76, 174, 48), {
-		name = "RailVineDrapeB",
-	})
-	if bloomCol then
-		addTrimPart(parent, base * CFrame.new(0.18, 0.38, 0.20) * CFrame.Angles(0, math.rad(45), 0), Vector3.new(0.42, 0.24, 0.42), bloomCol, {
-			name = "RailVineBloom",
-		})
-		addTrimPart(parent, base * CFrame.new(0.18, 0.52, 0.20), Vector3.new(0.18, 0.14, 0.18), Color3.fromRGB(255, 232, 92), {
-			name = "RailVineBud",
-		})
-	end
-end
-
-local function decorateClaimedGarden(plot, gardenIdx, isMine, c)
-	local container = Instance.new("Folder")
-	container.Name = "ClaimedDecor_" .. gardenIdx
-	container.Parent = fxFolder
-
-	-- 1) Rich wood makeover on existing fence posts, rails & gateposts
-	local postCol = isMine and Color3.fromRGB(142, 86, 46) or Color3.fromRGB(92, 68, 54)
-	local railCol = isMine and Color3.fromRGB(168, 108, 58) or Color3.fromRGB(118, 88, 66)
-	local capCol = isMine and Color3.fromRGB(88, 52, 28) or Color3.fromRGB(64, 48, 38)
-	local goldCol = Color3.fromRGB(244, 198, 62)
-
-	local fencePosts, gatePosts = {}, {}
-	local minX, maxX, minZ, maxZ = 1e9, -1e9, 1e9, -1e9
-	for _, ch in ipairs(plot:GetChildren()) do
-		if ch:IsA("BasePart") then
-			if ch.Name == "FencePost" then
-				applyFenceStyle(ch, postCol, Enum.Material.WoodPlanks)
-				table.insert(fencePosts, ch)
-				minX = math.min(minX, ch.Position.X); maxX = math.max(maxX, ch.Position.X)
-				minZ = math.min(minZ, ch.Position.Z); maxZ = math.max(maxZ, ch.Position.Z)
-			elseif ch.Name == "FenceRail" then
-				applyFenceStyle(ch, railCol, Enum.Material.WoodPlanks)
-			elseif ch.Name == "GatePost" then
-				applyFenceStyle(ch, postCol, Enum.Material.WoodPlanks)
-				table.insert(gatePosts, ch)
-			end
-		end
-	end
-
-	-- 2) Beveled timber post caps, corner lanterns & alternating gold/emerald finials
-	local cornerIdx = 0
-	for i, p in ipairs(fencePosts) do
-		local topY = p.Position.Y + p.Size.Y * 0.5
-		local capPos = Vector3.new(p.Position.X, topY + 0.14, p.Position.Z)
-		addTrimPart(container, CFrame.new(capPos), Vector3.new(1.98, 0.30, 1.98), capCol, {
-			name = "PostCap", material = Enum.Material.WoodPlanks, castShadow = true,
-		})
-		local isCorner = (math.abs(p.Position.X - minX) < 1.0 or math.abs(p.Position.X - maxX) < 1.0)
-			and (math.abs(p.Position.Z - minZ) < 1.0 or math.abs(p.Position.Z - maxZ) < 1.0)
-		if isCorner then
-			cornerIdx += 1
-			addLantern(container, Vector3.new(p.Position.X, topY + 0.28, p.Position.Z), 0.96, isMine, cornerIdx <= 2)
-		elseif isMine and (i % 2 == 0) then
-			addTrimPart(container, CFrame.new(p.Position.X, topY + 0.42, p.Position.Z), Vector3.new(0.76, 0.28, 0.76), goldCol, {
-				name = "PostFinial",
-			})
-		end
-	end
-
-	-- 3) Hero gatepost collar trim & lanterns
-	for _, gp in ipairs(gatePosts) do
-		local topY = gp.Position.Y + gp.Size.Y * 0.5
-		addTrimPart(container, CFrame.new(gp.Position.X, topY + 0.16, gp.Position.Z), Vector3.new(2.42, 0.34, 2.42), capCol, {
-			name = "GateCap", material = Enum.Material.WoodPlanks, castShadow = true,
-		})
-		addTrimPart(container, CFrame.new(gp.Position.X, topY - 0.10, gp.Position.Z), Vector3.new(2.18, 0.18, 2.18), isMine and goldCol or Color3.fromRGB(118, 108, 96), {
-			name = "GateGoldBand",
-		})
-		addLantern(container, Vector3.new(gp.Position.X, topY + 0.32, gp.Position.Z), 1.24, isMine, true)
-	end
-
-	if not isMine then
-		return
-	end
-
-	-- 4) Flanking front cedar flower planter boxes on the avenue side of the fence
-	local frontX = c.isWest and (maxX + 1.45) or (minX - 1.45)
-	addFlowerPlanter(container, Vector3.new(frontX, c.topY, c.gateZ - 7.1), c.isWest)
-	addFlowerPlanter(container, Vector3.new(frontX, c.topY, c.gateZ + 7.1), c.isWest)
-
-	-- 5) Creeping botanical vines & blossoms along the top fence rails
-	local railTopY = 6.32
-	local midX = (minX + maxX) * 0.5
-	local backX = c.isWest and minX or maxX
-	local vineSpots = {
-		{ Vector3.new(c.isWest and maxX or minX, railTopY, c.gateZ - 14.5), 90, Color3.fromRGB(255, 198, 62) },
-		{ Vector3.new(c.isWest and maxX or minX, railTopY, c.gateZ + 14.5), 90, Color3.fromRGB(250, 126, 162) },
-		{ Vector3.new(midX - 9.0, railTopY, minZ), 0, Color3.fromRGB(255, 224, 86) },
-		{ Vector3.new(midX + 9.0, railTopY, minZ), 0, Color3.fromRGB(255, 148, 178) },
-		{ Vector3.new(midX - 9.0, railTopY, maxZ), 180, Color3.fromRGB(255, 176, 82) },
-		{ Vector3.new(midX + 9.0, railTopY, maxZ), 180, Color3.fromRGB(255, 224, 86) },
-		{ Vector3.new(backX, railTopY, c.gateZ - 11.0), 90, Color3.fromRGB(248, 118, 152) },
-		{ Vector3.new(backX, railTopY, c.gateZ + 11.0), 90, Color3.fromRGB(255, 218, 68) },
-	}
-	for _, vs in ipairs(vineSpots) do
-		addRailVineCluster(container, vs[1], vs[2], vs[3])
-	end
-
-	-- 6) Crafted pergola entrance bunting, corner vine swags & warm firefly shimmer
-	local pergX = c.isWest and -57.2 or 57.2
-	local cord = addTrimPart(container, CFrame.new(pergX, 10.68, c.gateZ), Vector3.new(0.16, 0.16, 10.2), capCol, {
-		name = "BuntingCord",
-	})
-	for idx, dz in ipairs({ -3.8, -1.9, 0, 1.9, 3.8 }) do
-		local flagCol = (idx % 2 == 1) and P.EmeraldFace or goldCol
-		addTrimPart(container, CFrame.new(pergX, 10.14, c.gateZ + dz), Vector3.new(0.14, 0.92, 1.18), flagCol, {
-			name = "BuntingFlag_" .. idx,
-		})
-		addTrimPart(container, CFrame.new(pergX, 9.52, c.gateZ + dz), Vector3.new(0.14, 0.36, 0.66), flagCol, {
-			name = "BuntingTip_" .. idx,
-		})
-	end
-	for _, sgn in ipairs({ -1, 1 }) do
-		addRailVineCluster(container, Vector3.new(pergX, 9.6, c.gateZ + sgn * 5.2), 90, Color3.fromRGB(255, 218, 72))
-	end
-
-	local fireflies = Instance.new("ParticleEmitter")
-	fireflies.Name = "ClaimedGateFireflies"
-	fireflies.Rate = 3
-	fireflies.Lifetime = NumberRange.new(1.5, 2.4)
-	fireflies.Speed = NumberRange.new(0.4, 1.1)
-	fireflies.SpreadAngle = Vector2.new(180, 180)
-	fireflies.LightEmission = 0.85
-	fireflies.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.16),
-		NumberSequenceKeypoint.new(0.5, 0.26),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	fireflies.Color = ColorSequence.new(Color3.fromRGB(255, 232, 110), P.EmeraldFace)
-	fireflies.Parent = cord
-
-	-- 7) Subtle stone-and-timber welcome threshold inlay (replaces harsh solid-yellow neon pancake!)
-	local threshX = c.isWest and -56.2 or 56.2
-	addTrimPart(container, CFrame.new(threshX, c.topY + 0.04, c.gateZ), Vector3.new(3.4, 0.14, 7.6), capCol, {
-		name = "WelcomeThresholdFrame", material = Enum.Material.WoodPlanks,
-	})
-	addTrimPart(container, CFrame.new(threshX, c.topY + 0.08, c.gateZ), Vector3.new(2.7, 0.12, 6.8), Color3.fromRGB(184, 174, 152), {
-		name = "WelcomeThresholdStone", material = Enum.Material.Cobblestone,
-	})
-	for _, sgn in ipairs({ -1, 1 }) do
-		addTrimPart(container, CFrame.new(threshX, c.topY + 0.12, c.gateZ + sgn * 3.1), Vector3.new(0.42, 0.12, 0.42), goldCol, {
-			name = "ThresholdStud",
-		})
-	end
-end
-
+-- ============ Signs above the gates ============
 local function clearSelectionFX()
 	for _, ch in ipairs(fxFolder:GetChildren()) do
-		if ch.Name ~= "ClaimBurstRing" and ch.Name ~= "PlacementBoundStrip" then
+		if ch.Name:find("^GardenSignSpot") or ch.Name:find("^OpenGate") then
 			ch:Destroy()
 		end
 	end
@@ -818,9 +464,17 @@ local function makeGateSignGui(anchorPart, gardenIdx, ownerInfo, isTaken, isMine
 	return bb
 end
 
+local shownGates
 local function refreshWorldGateVisuals()
-	clearSelectionFX()
 	local haveGarden = state.garden ~= nil
+	local key = tostring(state.garden)
+	for i = 1, NUM_GARDENS do
+		local o = state.claimedOwners and state.claimedOwners[i]
+		key ..= "|" .. (o and o.userId .. o.name or tostring(state.claimedGardens and state.claimedGardens[i]))
+	end
+	if key == shownGates then return end -- the server tells us about every drop of water, the signs stay
+	shownGates = key
+	clearSelectionFX()
 
 	for i = 1, NUM_GARDENS do
 		local c = getGateCoords(i)
@@ -829,20 +483,12 @@ local function refreshWorldGateVisuals()
 			local isTaken = (state.claimedGardens and state.claimedGardens[i] == true) or (ownerInfo ~= nil)
 			local isMine = (state.garden == i) or (ownerInfo and ownerInfo.userId == player.UserId)
 
-			if c.signAnchor then
-				signGuis[i] = makeGateSignGui(c.signAnchor, i, ownerInfo, isTaken, isMine)
-			end
-
-			if isTaken and c.plot then
-				decorateClaimedGarden(c.plot, i, isMine, c)
-			elseif c.plot then
-				-- Restore default unclaimed wood look if plot was freed
-				for _, ch in ipairs(c.plot:GetChildren()) do
-					if ch:IsA("BasePart") and (ch.Name == "FencePost" or ch.Name == "FenceRail" or ch.Name == "GatePost") then
-						restoreFenceOriginal(ch)
-					end
-				end
-			end
+			local spot = Instance.new("Part") -- our own, so that a far away gate does not lose its sign
+			spot.Name, spot.Size, spot.Transparency, spot.Anchored = "GardenSignSpot_" .. i, Vector3.one, 1, true
+			spot.CanCollide, spot.CanQuery, spot.CanTouch, spot.CastShadow = false, false, false, false
+			spot.CFrame = Plots.frame(i) * CFrame.new(0, 12.6, 0)
+			spot.Parent = fxFolder
+			signGuis[i] = makeGateSignGui(spot, i, ownerInfo, isTaken, isMine)
 
 			if (not haveGarden) and (not isTaken) then
 				-- Glowing emerald ground disc + soft vertical light beacon on open plots
@@ -899,304 +545,128 @@ local function destroyActivePrompt()
 	activePromptObj = nil
 end
 
-local function showCustomClaimPrompt(prompt)
-	destroyActivePrompt()
-	if state.garden ~= nil then return end
-	local idx = prompt:GetAttribute("GardenIndex")
-	if not idx then return end
-	local ownerInfo = state.claimedOwners and state.claimedOwners[idx]
-	local isTaken = (state.claimedGardens and state.claimedGardens[idx] == true) or (ownerInfo ~= nil)
-	if isTaken then return end
+local function onScreen(sign) -- on a phone the sign over the gate hides behind the bars: there it is a button above the HP bar
+	if not Keys.touch() then return sign end
+	local name, k = sign.Name, Keys.screen()
+	sign:Destroy()
+	local g = Instance.new("ScreenGui")
+	g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder, g.ZIndexBehavior = name, false, true, 8, Enum.ZIndexBehavior.Sibling
+	local holder = Instance.new("Frame", g)
+	holder.BackgroundTransparency, holder.AnchorPoint = 1, Vector2.new(0.5, 1)
+	holder.Size, holder.Position = UDim2.fromOffset(200 * k, 64 * k), UDim2.new(0.5, -72 * k, 1, -62 * k)
+	g.Parent = pg
+	activePromptGui = g
+	return holder
+end
+
+-- A sign with a key on it, over the thing it belongs to. o: name, up, range, colours (lip, top, bottom, key = { lip, top, bottom }, bar), title, line, lineColor, click
+local function showPromptSign(prompt, o)
 	local anchor = prompt.Parent
 	if not anchor or not anchor:IsA("BasePart") then return end
-
 	activePromptObj = prompt
-
-	-- Match GardenSign's proven world-stud sizing & AlwaysOnTop=false configuration
 	local bb = Instance.new("BillboardGui")
-	bb.Name = "CustomClaimPromptGui"
+	bb.Name = o.name
 	bb.Adornee = anchor
-	bb.StudsOffset = Vector3.new(0, 2.4, 0)
+	bb.StudsOffset = Vector3.new(0, o.up, 0)
 	bb.Size = UDim2.new(6.8, 0, 2.2, 0)
 	bb.AlwaysOnTop = false
 	bb.Active = true
 	bb.LightInfluence = 0
 	bb.ResetOnSpawn = false
-	bb.MaxDistance = 45
+	bb.MaxDistance = o.range
 	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	bb.Parent = pg
 	activePromptGui = bb
 
-	local shell = Instance.new("Frame", bb)
+	local function box(parent, size, pos, anchorPoint, color, z, round)
+		local f = Instance.new("Frame", parent)
+		f.Size, f.Position, f.AnchorPoint = size, pos, anchorPoint
+		f.BackgroundColor3, f.BorderSizePixel, f.ZIndex = color, 0, z
+		Instance.new("UICorner", f).CornerRadius = UDim.new(round or 0.22, 0)
+		return f
+	end
+	local function text(parent, words, size, pos, font, color, stroke, z)
+		local t = Instance.new("TextLabel", parent)
+		t.Size, t.Position, t.BackgroundTransparency = size, pos, 1
+		t.Text, t.TextScaled, t.Font, t.TextColor3, t.ZIndex = words, true, font, color, z
+		if stroke then UI.addTextStroke(t, stroke, P.Ink) end
+		return t
+	end
+	local shell = box(onScreen(bb), UDim2.fromScale(0.85, 0.85), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), o.lip, 1)
 	shell.Name = "PromptShell"
-	shell.Size = UDim2.new(1, 0, 1, 0)
-	shell.AnchorPoint = Vector2.new(0.5, 0.5)
-	shell.Position = UDim2.new(0.5, 0, 0.5, 0)
-	shell.BackgroundColor3 = P.EmeraldLip
-	shell.BorderSizePixel = 0
-	shell.ZIndex = 1
-	local sc = Instance.new("UICorner", shell)
-	sc.CornerRadius = UDim.new(0.22, 0)
 	UI.addStroke(shell, 2.6, P.Ink)
-
-	local face = Instance.new("Frame", shell)
-	face.Size = UDim2.new(1, 0, 0.90, 0)
-	face.BackgroundColor3 = P.White
-	face.BorderSizePixel = 0
-	face.ZIndex = 2
-	local fc = Instance.new("UICorner", face)
-	fc.CornerRadius = UDim.new(0.22, 0)
-	UI.addVerticalGradient(face, P.ForestBodyTop, P.ForestBodyBot)
+	local face = box(shell, UDim2.fromScale(1, 0.9), UDim2.new(), Vector2.zero, P.White, 2)
+	UI.addVerticalGradient(face, o.top, o.bottom)
 	UI.addGloss(face, 0.36, 0.78, 10)
 
-	-- Left chunky 3D gold [E] keycap
-	local keyShell = Instance.new("Frame", face)
-	keyShell.Size = UDim2.new(0.21, 0, 0.72, 0)
-	keyShell.Position = UDim2.new(0.04, 0, 0.5, 0)
-	keyShell.AnchorPoint = Vector2.new(0, 0.5)
-	keyShell.BackgroundColor3 = P.GoldLip
-	keyShell.BorderSizePixel = 0
-	keyShell.ZIndex = 4
-	local ksc = Instance.new("UICorner", keyShell)
-	ksc.CornerRadius = UDim.new(0.22, 0)
+	local keyShell = box(face, UDim2.fromScale(0.21, 0.72), UDim2.fromScale(0.04, 0.5), Vector2.new(0, 0.5), o.key[1], 4)
 	UI.addStroke(keyShell, 2.2, P.Ink)
-
-	local keyFace = Instance.new("Frame", keyShell)
-	keyFace.Size = UDim2.new(1, 0, 0.88, 0)
-	keyFace.BackgroundColor3 = P.White
-	keyFace.BorderSizePixel = 0
-	keyFace.ZIndex = 5
-	local kfc = Instance.new("UICorner", keyFace)
-	kfc.CornerRadius = UDim.new(0.22, 0)
-	UI.addVerticalGradient(keyFace, UI.lighten(P.GoldFace, 0.2), P.GoldFace)
+	local keyFace = box(keyShell, UDim2.fromScale(1, 0.88), UDim2.new(), Vector2.zero, P.White, 5)
+	UI.addVerticalGradient(keyFace, o.key[2], o.key[3])
 	UI.addGloss(keyFace, 0.42, 0.65, 8)
+	text(keyFace, Keys.touch() and "!" or "E", UDim2.fromScale(0.9, 0.9), UDim2.fromScale(0.05, 0.05), UI.FontDisplay, P.White, 2, 7)
 
-	local keyLbl = Instance.new("TextLabel", keyFace)
-	keyLbl.Size = UDim2.new(0.9, 0, 0.9, 0)
-	keyLbl.Position = UDim2.new(0.05, 0, 0.05, 0)
-	keyLbl.BackgroundTransparency = 1
-	keyLbl.Text = "E"
-	keyLbl.TextScaled = true
-	keyLbl.Font = UI.FontDisplay
-	keyLbl.TextColor3 = P.White
-	keyLbl.ZIndex = 7
-	UI.addTextStroke(keyLbl, 2, P.Ink)
-
-	local title = Instance.new("TextLabel", face)
-	title.Size = UDim2.new(0.70, 0, 0.38, 0)
-	title.Position = UDim2.new(0.28, 0, 0.10, 0)
-	title.BackgroundTransparency = 1
-	title.Text = "CLAIM GARDEN #" .. idx
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextScaled = true
-	title.Font = UI.FontDisplay
-	title.TextColor3 = P.White
-	title.ZIndex = 5
-	UI.addTextStroke(title, 1.8, P.Ink)
-
-	local subLbl = Instance.new("TextLabel", face)
-	subLbl.Size = UDim2.new(0.70, 0, 0.24, 0)
-	subLbl.Position = UDim2.new(0.28, 0, 0.48, 0)
-	subLbl.BackgroundTransparency = 1
-	subLbl.Text = "Press [E] or Click"
-	subLbl.TextXAlignment = Enum.TextXAlignment.Left
-	subLbl.TextScaled = true
-	subLbl.Font = UI.FontBody
-	subLbl.TextColor3 = P.MutedText
-	subLbl.ZIndex = 5
-
-	-- Hold progress bar
-	local barBg = Instance.new("Frame", face)
-	barBg.Size = UDim2.new(0.68, 0, 0.12, 0)
-	barBg.Position = UDim2.new(0.28, 0, 0.78, 0)
-	barBg.BackgroundColor3 = P.ForestWell
-	barBg.BorderSizePixel = 0
-	barBg.ZIndex = 5
-	local bbgc = Instance.new("UICorner", barBg)
-	bbgc.CornerRadius = UDim.new(0.5, 0)
+	text(face, o.title, UDim2.fromScale(0.7, 0.38), UDim2.fromScale(0.28, 0.1), UI.FontDisplay, P.White, 1.8, 5).TextXAlignment = Enum.TextXAlignment.Left
+	text(face, o.line, UDim2.fromScale(0.7, 0.24), UDim2.fromScale(0.28, 0.48), UI.FontBody, o.lineColor, nil, 5).TextXAlignment = Enum.TextXAlignment.Left
+	local barBg = box(face, UDim2.fromScale(0.68, 0.12), UDim2.fromScale(0.28, 0.78), Vector2.zero, P.ForestWell, 5, 0.5)
 	UI.addStroke(barBg, 1.4, P.Ink)
-
-	local barFill = Instance.new("Frame", barBg)
-	barFill.Name = "HoldFill"
-	barFill.Size = UDim2.new(0, 0, 1, 0)
-	barFill.BackgroundColor3 = P.EmeraldFace
-	barFill.BorderSizePixel = 0
-	barFill.ZIndex = 6
-	local bfc = Instance.new("UICorner", barFill)
-	bfc.CornerRadius = UDim.new(0.5, 0)
+	box(barBg, UDim2.fromScale(0, 1), UDim2.new(), Vector2.zero, o.bar, 6, 0.5).Name = "HoldFill"
 
 	local btn = Instance.new("TextButton", shell)
 	btn.Name = "PromptClickArea"
-	btn.Size = UDim2.new(1, 0, 1, 0)
-	btn.BackgroundTransparency = 1
-	btn.AutoButtonColor = false
-	btn.Text = ""
-	btn.ZIndex = 10
-	btn.MouseButton1Click:Connect(function()
-		ClaimGarden:FireServer(idx, false)
-	end)
+	btn.Size, btn.BackgroundTransparency, btn.AutoButtonColor, btn.Text, btn.ZIndex = UDim2.fromScale(1, 1), 1, false, "", 10
+	btn.MouseButton1Click:Connect(o.click)
+	TweenService:Create(shell, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromScale(1, 1) }):Play()
+end
 
-	-- Highlight the garden's two GatePosts in soft emerald glow
-	local c = getGateCoords(idx)
-	if c and c.plot then
-		for _, ch in ipairs(c.plot:GetChildren()) do
-			if ch:IsA("BasePart") and ch.Name == "GatePost" then
-				local hl = Instance.new("Highlight")
-				hl.Name = "GateHoverHighlight"
-				hl.Adornee = ch
-				hl.FillColor = P.EmeraldFace
-				hl.FillTransparency = 0.72
-				hl.OutlineColor = P.EmeraldFace
-				hl.OutlineTransparency = 0.1
-				hl.DepthMode = Enum.HighlightDepthMode.Occluded
-				hl.Parent = ch
-				table.insert(activePromptHighlights, hl)
-			end
-		end
+local GOLD_KEY = { P.GoldLip, UI.lighten(P.GoldFace, 0.2), P.GoldFace }
+local function showCustomClaimPrompt(prompt)
+	destroyActivePrompt()
+	local idx = prompt:GetAttribute("GardenIndex")
+	if state.garden ~= nil or not idx then return end
+	if state.claimedGardens and state.claimedGardens[idx] or state.claimedOwners and state.claimedOwners[idx] then return end
+	showPromptSign(prompt, {
+		name = "CustomClaimPromptGui", up = 2.4, range = 45,
+		lip = P.EmeraldLip, top = P.ForestBodyTop, bottom = P.ForestBodyBot, key = GOLD_KEY, bar = P.EmeraldFace,
+		title = "CLAIM GARDEN #" .. idx, line = Keys.touch() and "Tap here!" or "Press [E] or Click", lineColor = P.MutedText,
+		click = function() ClaimGarden:FireServer(idx, false) end,
+	})
+	local c = getGateCoords(idx) -- the gate glows a little
+	local gate = c and c.plot:FindFirstChild("gdGate", true)
+	if gate then
+		local hl = Instance.new("Highlight")
+		hl.Name, hl.Adornee, hl.DepthMode = "GateHoverHighlight", gate, Enum.HighlightDepthMode.Occluded
+		hl.FillColor, hl.FillTransparency, hl.OutlineColor, hl.OutlineTransparency = P.EmeraldFace, 1, P.EmeraldFace, 0.1
+		hl.Parent = gate
+		table.insert(activePromptHighlights, hl)
 	end
-
-	-- Smooth pop-in scale
-	shell.Size = UDim2.new(0.85, 0, 0.85, 0)
-	TweenService:Create(shell, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(1, 0, 1, 0),
-	}):Play()
 end
 
 local function showCustomWaterPrompt(prompt)
 	destroyActivePrompt()
-	if prompt:GetAttribute("OwnerUserId") ~= player.UserId then return end
 	local plantId = prompt:GetAttribute("PlantId")
-	local plantName = prompt:GetAttribute("PlantName") or "Plant"
-	local anchor = prompt.Parent
-	if not plantId or not anchor or not anchor:IsA("BasePart") then return end
+	if prompt:GetAttribute("OwnerUserId") ~= player.UserId or not plantId then return end
+	showPromptSign(prompt, {
+		name = "CustomWaterPromptGui", up = 2, range = 36,
+		lip = P.TealLip, top = Color3.fromRGB(36, 98, 128), bottom = Color3.fromRGB(20, 56, 76), bar = Color3.fromRGB(98, 214, 255),
+		key = { Color3.fromRGB(38, 124, 182), Color3.fromRGB(128, 224, 255), Color3.fromRGB(64, 174, 238) },
+		title = "💧 WATER " .. string.upper(prompt:GetAttribute("PlantName") or "Plant"),
+		line = Keys.touch() and "Tap here! (2x Growth)" or "Press [E] or Click (2x Growth)", lineColor = Color3.fromRGB(192, 238, 255),
+		click = function() WaterPlant:FireServer(plantId) end,
+	})
+end
 
-	activePromptObj = prompt
-
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "CustomWaterPromptGui"
-	bb.Adornee = anchor
-	bb.StudsOffset = Vector3.new(0, 2.0, 0)
-	bb.Size = UDim2.new(6.8, 0, 2.2, 0)
-	bb.AlwaysOnTop = false
-	bb.Active = true
-	bb.LightInfluence = 0
-	bb.ResetOnSpawn = false
-	bb.MaxDistance = 36
-	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	bb.Parent = pg
-	activePromptGui = bb
-
-	local shell = Instance.new("Frame", bb)
-	shell.Name = "PromptShell"
-	shell.Size = UDim2.new(1, 0, 1, 0)
-	shell.AnchorPoint = Vector2.new(0.5, 0.5)
-	shell.Position = UDim2.new(0.5, 0, 0.5, 0)
-	shell.BackgroundColor3 = P.TealLip
-	shell.BorderSizePixel = 0
-	shell.ZIndex = 1
-	local sc = Instance.new("UICorner", shell)
-	sc.CornerRadius = UDim.new(0.22, 0)
-	UI.addStroke(shell, 2.6, P.Ink)
-
-	local face = Instance.new("Frame", shell)
-	face.Size = UDim2.new(1, 0, 0.90, 0)
-	face.BackgroundColor3 = P.White
-	face.BorderSizePixel = 0
-	face.ZIndex = 2
-	local fc = Instance.new("UICorner", face)
-	fc.CornerRadius = UDim.new(0.22, 0)
-	UI.addVerticalGradient(face, Color3.fromRGB(36, 98, 128), Color3.fromRGB(20, 56, 76))
-	UI.addGloss(face, 0.36, 0.78, 10)
-
-	local keyShell = Instance.new("Frame", face)
-	keyShell.Size = UDim2.new(0.21, 0, 0.72, 0)
-	keyShell.Position = UDim2.new(0.04, 0, 0.5, 0)
-	keyShell.AnchorPoint = Vector2.new(0, 0.5)
-	keyShell.BackgroundColor3 = Color3.fromRGB(38, 124, 182)
-	keyShell.BorderSizePixel = 0
-	keyShell.ZIndex = 4
-	local ksc = Instance.new("UICorner", keyShell)
-	ksc.CornerRadius = UDim.new(0.22, 0)
-	UI.addStroke(keyShell, 2.2, P.Ink)
-
-	local keyFace = Instance.new("Frame", keyShell)
-	keyFace.Size = UDim2.new(1, 0, 0.88, 0)
-	keyFace.BackgroundColor3 = P.White
-	keyFace.BorderSizePixel = 0
-	keyFace.ZIndex = 5
-	local kfc = Instance.new("UICorner", keyFace)
-	kfc.CornerRadius = UDim.new(0.22, 0)
-	UI.addVerticalGradient(keyFace, Color3.fromRGB(128, 224, 255), Color3.fromRGB(64, 174, 238))
-	UI.addGloss(keyFace, 0.42, 0.65, 8)
-
-	local keyLbl = Instance.new("TextLabel", keyFace)
-	keyLbl.Size = UDim2.new(0.9, 0, 0.9, 0)
-	keyLbl.Position = UDim2.new(0.05, 0, 0.05, 0)
-	keyLbl.BackgroundTransparency = 1
-	keyLbl.Text = "E"
-	keyLbl.TextScaled = true
-	keyLbl.Font = UI.FontDisplay
-	keyLbl.TextColor3 = P.White
-	keyLbl.ZIndex = 7
-	UI.addTextStroke(keyLbl, 2, P.Ink)
-
-	local title = Instance.new("TextLabel", face)
-	title.Size = UDim2.new(0.70, 0, 0.38, 0)
-	title.Position = UDim2.new(0.28, 0, 0.10, 0)
-	title.BackgroundTransparency = 1
-	title.Text = "💧 WATER " .. string.upper(plantName)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextScaled = true
-	title.Font = UI.FontDisplay
-	title.TextColor3 = P.White
-	title.ZIndex = 5
-	UI.addTextStroke(title, 1.8, P.Ink)
-
-	local subLbl = Instance.new("TextLabel", face)
-	subLbl.Size = UDim2.new(0.70, 0, 0.24, 0)
-	subLbl.Position = UDim2.new(0.28, 0, 0.48, 0)
-	subLbl.BackgroundTransparency = 1
-	subLbl.Text = "Press [E] or Click (2x Growth)"
-	subLbl.TextXAlignment = Enum.TextXAlignment.Left
-	subLbl.TextScaled = true
-	subLbl.Font = UI.FontBody
-	subLbl.TextColor3 = Color3.fromRGB(192, 238, 255)
-	subLbl.ZIndex = 5
-
-	local barBg = Instance.new("Frame", face)
-	barBg.Size = UDim2.new(0.68, 0, 0.12, 0)
-	barBg.Position = UDim2.new(0.28, 0, 0.78, 0)
-	barBg.BackgroundColor3 = P.ForestWell
-	barBg.BorderSizePixel = 0
-	barBg.ZIndex = 5
-	local bbgc = Instance.new("UICorner", barBg)
-	bbgc.CornerRadius = UDim.new(0.5, 0)
-	UI.addStroke(barBg, 1.4, P.Ink)
-
-	local barFill = Instance.new("Frame", barBg)
-	barFill.Name = "HoldFill"
-	barFill.Size = UDim2.new(0, 0, 1, 0)
-	barFill.BackgroundColor3 = Color3.fromRGB(98, 214, 255)
-	barFill.BorderSizePixel = 0
-	barFill.ZIndex = 6
-	local bfc = Instance.new("UICorner", barFill)
-	bfc.CornerRadius = UDim.new(0.5, 0)
-
-	local btn = Instance.new("TextButton", shell)
-	btn.Name = "PromptClickArea"
-	btn.Size = UDim2.new(1, 0, 1, 0)
-	btn.BackgroundTransparency = 1
-	btn.AutoButtonColor = false
-	btn.Text = ""
-	btn.ZIndex = 10
-	btn.MouseButton1Click:Connect(function()
-		WaterPlant:FireServer(plantId)
-	end)
-
-	shell.Size = UDim2.new(0.85, 0, 0.85, 0)
-	TweenService:Create(shell, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(1, 0, 1, 0),
-	}):Play()
+local askExpand -- further down
+local function showExpandPrompt(prompt)
+	destroyActivePrompt()
+	local price = Plots.PRICES[state.rows + 1]
+	if prompt:GetAttribute("OwnerUserId") ~= player.UserId or not price then return end
+	showPromptSign(prompt, {
+		name = "CustomExpandPromptGui", up = 3.4, range = 30,
+		lip = P.GoldLip, top = P.ForestBodyTop, bottom = P.ForestBodyBot, key = GOLD_KEY, bar = P.GoldFace,
+		title = "EXPAND GARDEN", line = "Two new beds for " .. price .. " nectar", lineColor = Color3.fromRGB(255, 226, 140),
+		click = function() askExpand() end,
+	})
 end
 
 ProximityPromptService.PromptShown:Connect(function(prompt)
@@ -1204,7 +674,12 @@ ProximityPromptService.PromptShown:Connect(function(prompt)
 		showCustomClaimPrompt(prompt)
 	elseif prompt and prompt.Name == "WaterPrompt" then
 		showCustomWaterPrompt(prompt)
+	elseif prompt and prompt.Name == "ExpandPrompt" then
+		showExpandPrompt(prompt)
 	end
+end)
+ProximityPromptService.PromptTriggered:Connect(function(prompt)
+	if prompt.Name == "ExpandPrompt" and prompt:GetAttribute("OwnerUserId") == player.UserId then askExpand() end
 end)
 
 ProximityPromptService.PromptHidden:Connect(function(prompt)
@@ -1238,16 +713,17 @@ ProximityPromptService.PromptButtonHoldEnded:Connect(function(prompt)
 end)
 
 -- ============ confirm dialog ============
-local function confirmDialog(text, onYes)
+local function confirmDialog(title, text, onYes)
 	local cd = Instance.new("Frame", gui)
 	cd.Size = UDim2.new(1, 0, 1, 0)
 	cd.BackgroundColor3 = Color3.fromRGB(10, 16, 13)
 	cd.BackgroundTransparency = 0.45
 	cd.ZIndex = 90
+	cd.Name = "Ask"
 
 	local cModal = UI.makeModalWindow(cd, {
 		name = "ConfirmModal",
-		title = "CONFIRM ACTION",
+		title = title,
 		width = 410,
 		height = 224,
 		position = UDim2.new(0.5, 0, 0.46, 0),
@@ -1303,7 +779,202 @@ local function confirmDialog(text, onYes)
 
 	yesBtn.root.MouseButton1Click:Connect(function() cd:Destroy(); if onYes then onYes() end end)
 	noBtn.root.MouseButton1Click:Connect(function() cd:Destroy() end)
+	return cd
 end
+
+-- ============ a bigger garden ============
+local asking
+askExpand = function()
+	local row = state.rows + 1
+	local price = Plots.PRICES[row]
+	if not state.garden or not price or asking and asking.Parent then return end
+	local ls = player:FindFirstChild("leaderstats")
+	local have = ls and ls:FindFirstChild("Nectar") and ls.Nectar.Value or 0
+	if have < price then return _G.Say("You need " .. price - have .. " more nectar!", P.GoldLip, 2.6) end
+	asking = confirmDialog("BIGGER GARDEN", "Open two new beds for " .. price .. " nectar? You also get " .. Plots.GIFTS[row] .. "!", function() ExpandGarden:FireServer(row) end)
+end
+
+-- the scene: weeds fly off, the fence walks back, the new beds come up one after the other
+local V3 = Vector3.new
+local busyUntil = {} -- [garden] = when its scene is over
+local function sound(id, at, volume, speed)
+	local p = Instance.new("Part")
+	p.Name, p.Size, p.Position, p.Transparency, p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = "GardenSound", V3(1, 1, 1), at, 1, true, false, false, false
+	local s = Instance.new("Sound")
+	s.SoundId, s.Volume, s.PlaybackSpeed, s.RollOffMaxDistance = "rbxassetid://" .. id, volume, speed, 90
+	s.Parent = p
+	p.Parent = fxFolder
+	s:Play()
+	Debris:AddItem(p, 4)
+end
+local function openRow(i, row)
+	local c = getGateCoords(i)
+	local new, back = c and c.plot:FindFirstChild("Row_" .. row), c and c.plot:FindFirstChild("Back")
+	if not new or not back then return end
+	local at, z = Plots.frame(i), Plots.rowZ(row)
+	local middle = at * V3(0, 0, z)
+	if (camera.CFrame.Position - middle).Magnitude > 220 then return end
+	local moves, bits, rng = {}, {}, Random.new()
+	local E = Enum.EasingStyle
+	local function move(p, from, t, dur, style)
+		local to = p.CFrame
+		p.CFrame = from
+		moves[#moves + 1] = { p = p, from = from, to = to, t = t, dur = dur, style = style or E.Back }
+	end
+	local function dust(pos, n, wide, power, green)
+		for _ = 1, n do
+			local p = Instance.new("Part")
+			local s = rng:NextNumber(0.25, 0.7)
+			p.Name, p.Size, p.Material, p.CastShadow = "GardenBit", V3(s, green and s * 0.25 or s * 0.8, s), Enum.Material.SmoothPlastic, false
+			p.Color = green and Color3.fromRGB(96, 178, 62):Lerp(Color3.fromRGB(188, 214, 92), rng:NextNumber()) or Color3.fromRGB(94, 58, 36):Lerp(Color3.fromRGB(150, 100, 62), rng:NextNumber())
+			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+			local from = pos + V3(rng:NextNumber(-wide, wide), 0.4, rng:NextNumber(-wide, wide))
+			p.Position = from
+			p.Parent = fxFolder
+			bits[#bits + 1] = { p = p, at = from, v = V3(rng:NextNumber(-7, 7), rng:NextNumber(0.7, 1.2) * power, rng:NextNumber(-7, 7)), size = p.Size, spin = V3(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9), 0), born = os.clock() }
+		end
+	end
+	-- the wild patches that stood here
+	local wild = {}
+	for s = -1, 1, 2 do
+		local from = RS.GardenAssets[(row - 1 + (s > 0 and 1 or 0)) % 2 == 0 and "gdWild1" or "gdWild2"]
+		local p = from:Clone()
+		local spot = at * CFrame.new(s * 11, 0, z)
+		p.Parent = fxFolder
+		wild[#wild + 1] = { p = p, spot = spot, offset = from:GetAttribute("Offset"), size = from.Size, t = s > 0 and 0.12 or 0 }
+		p.CFrame = spot * CFrame.new(wild[#wild].offset)
+	end
+	local cues = {}
+	local function cue(t, f) cues[#cues + 1] = { t = t, f = f } end
+	for _, w in wild do cue(w.t + 0.28, function() dust(w.spot.Position, 20, 4.5, 26, true) dust(w.spot.Position, 14, 4.5, 20) end) end
+	cue(0, function() sound("9114518577", middle, 0.7, 0.8) sound("9118598722", middle, 0.8, 0.8) end)
+	-- the fence at the back walks to its new place
+	local step = at:VectorToWorldSpace(V3(0, 0, -Plots.PITCH))
+	for _, p in back:GetDescendants() do
+		if p:IsA("BasePart") and p.Name ~= "Block" then
+			if p.Name:find("^gdWild") then move(p, p.CFrame - V3(0, 5, 0), 1.7, 0.6) else move(p, p.CFrame + step, 0.35, 0.9, E.Quad) end
+		end
+	end
+	-- the new row
+	local fences = 0
+	for _, p in new:GetChildren() do
+		local q = at:PointToObjectSpace(p.Position)
+		if p.Name == "gdPath" then move(p, p.CFrame - V3(0, 1.2, 0), 0.95, 0.4, E.Quad)
+		elseif p.Name == "gdBed" then
+			local t = q.X < 0 and 1.05 or 1.3
+			local spot = p.Position
+			move(p, p.CFrame - V3(0, 2.6, 0), t, 0.55)
+			cue(t + 0.1, function() dust(spot, 22, 5.5, 17) sound("9118616114", spot, 0.7, 0.75) end)
+		elseif p.Name == "gdFence" or p.Name == "gdPost" then
+			fences += 1
+			move(p, p.CFrame - V3(0, 4.6, 0), 1.35 + fences * 0.05, 0.45)
+		elseif p.Name ~= "Block" and p.Name ~= "BedBlock" then -- the present falls from the sky
+			move(p, p.CFrame + V3(0, 34, 0), 2.1, 0.75, E.Bounce)
+			if p.Name ~= "gdSails" then
+				local spot = V3(p.Position.X, Plots.GROUND, p.Position.Z)
+				cue(2.38, function() dust(spot, 16, 1.6, 16) sound("9118616114", spot, 0.8, 0.6) end)
+			end
+		end
+	end
+	if i == state.garden then
+		cue(2.5, function()
+			_G.Say("Your garden got bigger!", P.EmeraldLip, 3)
+			local s = Instance.new("Sound")
+			s.SoundId, s.Volume, s.PlaybackSpeed = "rbxassetid://9113520310", 0.5, 0.85
+			game:GetService("SoundService"):PlayLocalSound(s)
+			Debris:AddItem(s, 5)
+		end)
+	end
+	local start = os.clock()
+	busyUntil[i] = start + 3.2
+	local run
+	run = RunService.Heartbeat:Connect(function(dt)
+		local t = os.clock() - start
+		for _, q in cues do if not q.done and t >= q.t then q.done = true q.f() end end
+		for _, m in moves do
+			if m.p.Parent and not m.done and t >= m.t then
+				local k = (t - m.t) / m.dur
+				m.done = k >= 1
+				m.p.CFrame = m.done and m.to or m.from:Lerp(m.to, TweenService:GetValue(k, m.style, m.style == E.Quad and Enum.EasingDirection.InOut or Enum.EasingDirection.Out))
+			end
+		end
+		for _, w in wild do
+			local k = math.clamp((t - w.t) / 0.42, 0, 1)
+			if k >= 1 then w.p.Parent = nil
+			else
+				local s = k < 0.35 and 1 + k * 0.3 or math.max(0.05, 1.1 * (1 - (k - 0.35) / 0.65))
+				w.p.Size = w.size * s
+				w.p.CFrame = w.spot * CFrame.new(0, k > 0.35 and (k - 0.35) * 6 or 0, 0) * CFrame.Angles(math.sin(t * 50) * 0.05, k * k * 2, math.cos(t * 46) * 0.05) * CFrame.new(w.offset * s)
+			end
+		end
+		for n = #bits, 1, -1 do
+			local b = bits[n]
+			local age = os.clock() - b.born
+			if age > 1.1 then b.p:Destroy() table.remove(bits, n)
+			else
+				b.v += V3(0, -60 * dt, 0)
+				b.at += b.v * dt
+				if b.at.Y < Plots.GROUND + 0.15 then b.at = V3(b.at.X, Plots.GROUND + 0.15, b.at.Z) b.v = V3(b.v.X * 0.5, 0, b.v.Z * 0.5) end
+				b.p.CFrame = CFrame.new(b.at) * CFrame.Angles(b.spin.X * age, b.spin.Y * age, 0)
+				if age > 0.7 then b.p.Size = b.size * math.max(0.05, (1.1 - age) / 0.4) end
+			end
+		end
+		if t > 4 then
+			run:Disconnect()
+			for _, w in wild do w.p:Destroy() end
+			for _, b in bits do b.p:Destroy() end
+			for _, m in moves do if m.p.Parent then m.p.CFrame = m.to end end
+		end
+	end)
+end
+Remotes:WaitForChild("GardenOpened").OnClientEvent:Connect(openRow)
+
+-- a gate between the camera and the player turns see-through
+local faded, fade = nil, 0
+local GATE_PIECES = { "gdGate", "gdGlow", "gdBunting" }
+local function inTheWay()
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	if not head then return end
+	for i = 1, NUM_GARDENS do
+		local at = Plots.frame(i)
+		local a, b = at:PointToObjectSpace(camera.CFrame.Position), at:PointToObjectSpace(head.Position)
+		if math.abs(a.X) < 9 and math.abs(b.X) < 9 and a.Y < 16 and math.min(a.Z, b.Z) < 2.5 and math.max(a.Z, b.Z) > -2.5 and math.abs(a.Z) < 11 then
+			local c = getGateCoords(i)
+			return c and c.plot:FindFirstChild("Front")
+		end
+	end
+end
+local function fadeGate(dt)
+	local now = inTheWay()
+	if now and now ~= faded then
+		if faded then for _, n in GATE_PIECES do if faded:FindFirstChild(n) then faded[n].LocalTransparencyModifier = 0 end end end
+		faded, fade = now, 0
+	end
+	if not faded then return end
+	fade = math.clamp(fade + (now and dt or -dt) * 5, 0, 1)
+	for _, n in GATE_PIECES do if faded:FindFirstChild(n) then faded[n].LocalTransparencyModifier = fade * (n == "gdGlow" and 1 or 0.82) end end
+	if fade == 0 and not now then faded = nil end
+end
+
+-- the little windmills turn
+local mills, lookAgain = {}, 0
+RunService.Heartbeat:Connect(function(dt)
+	fadeGate(dt)
+	lookAgain -= dt
+	if lookAgain < 0 then
+		lookAgain, mills = 1.5, {}
+		local gardens = getGardensFolder()
+		for i = 1, NUM_GARDENS do
+			local row = gardens and gardens:FindFirstChild("Garden_" .. i) and gardens["Garden_" .. i]:FindFirstChild("Row_5")
+			local sails = row and row:FindFirstChild("gdSails")
+			local hub = Plots.frame(i) * CFrame.new(0, 5, 60.5)
+			if sails and (camera.CFrame.Position - hub.Position).Magnitude < 170 then mills[#mills + 1] = { i = i, p = sails, hub = hub, offset = CFrame.new(sails:GetAttribute("Offset")) } end
+		end
+	end
+	for _, m in mills do
+		if os.clock() > (busyUntil[m.i] or 0) then m.p.CFrame = m.hub * CFrame.Angles(0, 0, os.clock() * 0.9) * m.offset end
+	end
+end)
 
 -- ============ placement mode (with size-based radius rings & glowing perimeter frame) ============
 local placing, ghost, ghostRing, hint = nil, nil, nil, nil
@@ -1323,37 +994,20 @@ local function clearBoundaryStrips()
 	boundaryStrips = {}
 end
 
-local function spawnBoundaryFrame()
+local function spawnBoundaryFrame() -- a green frame around every bed
 	clearBoundaryStrips()
-	local b = state.bounds
-	if not b or not b.cframe or not b.halfX or not b.halfZ then return end
-	local w = b.halfX * 2
-	local d = b.halfZ * 2
-	local y = (b.topY or 3.5) + 0.14
-	local thick = 0.45
-	local h = 0.22
-	local strips = {
-		{ off = Vector3.new(0, 0, -b.halfZ), sz = Vector3.new(w + thick, h, thick) },
-		{ off = Vector3.new(0, 0, b.halfZ),  sz = Vector3.new(w + thick, h, thick) },
-		{ off = Vector3.new(-b.halfX, 0, 0), sz = Vector3.new(thick, h, d + thick) },
-		{ off = Vector3.new(b.halfX, 0, 0),  sz = Vector3.new(thick, h, d + thick) },
-	}
-	for _, spec in ipairs(strips) do
-		local strip = Instance.new("Part")
-		strip.Name = "PlacementBoundStrip"
-		strip.Size = spec.sz
-		strip.Color = P.EmeraldFace
-		strip.Material = Enum.Material.Neon
-		strip.Transparency = 0.3
-		strip.Anchored = true
-		strip.CanCollide = false
-		strip.CanQuery = false
-		strip.CanTouch = false
-		strip.CastShadow = false
-		local wp = b.cframe:PointToWorldSpace(spec.off)
-		strip.CFrame = CFrame.new(wp.X, y, wp.Z) * (b.cframe - b.cframe.Position)
-		strip.Parent = fxFolder
-		table.insert(boundaryStrips, strip)
+	local at, w, d = Plots.frame(state.garden), Plots.HALF_X + 0.8, Plots.HALF_Z + 0.8
+	for _, bed in ipairs(Plots.beds(state.rows)) do
+		for s = -1, 1, 2 do
+			for _, q in ipairs({ { 0, s * d, w * 2 + 0.3, 0.3 }, { s * w, 0, 0.3, d * 2 + 0.3 } }) do
+				local strip = Instance.new("Part")
+				strip.Name, strip.Size, strip.Color, strip.Material, strip.Transparency = "PlacementBoundStrip", Vector3.new(q[3], 0.22, q[4]), P.EmeraldFace, Enum.Material.Neon, 0.3
+				strip.Anchored, strip.CanCollide, strip.CanQuery, strip.CanTouch, strip.CastShadow = true, false, false, false, false
+				strip.CFrame = at * CFrame.new(bed.x + q[1], Plots.SOIL + 0.16, bed.z + q[2])
+				strip.Parent = fxFolder
+				table.insert(boundaryStrips, strip)
+			end
+		end
 	end
 end
 
@@ -1367,59 +1021,40 @@ local function stopPlacing()
 end
 
 local function inBounds(pos)
-	local b = state.bounds
-	if not b then return false end
-	if b.cframe and b.halfX then
-		local lp = b.cframe:PointToObjectSpace(Vector3.new(pos.X, b.cframe.Position.Y, pos.Z))
-		if math.abs(lp.X) > b.halfX or math.abs(lp.Z) > b.halfZ then return false end
-		return true
-	end
-	return pos.X >= b.minX and pos.X <= b.maxX and pos.Z >= b.minZ and pos.Z <= b.maxZ
+	return state.garden ~= nil and Plots.inBed(state.rows, Plots.toPlot(state.garden, pos))
 end
-
-local function plantWorldXZ(pl)
-	local b = state.bounds
-	if not b then return nil end
-	if b.cframe and b.halfX then
-		local localX = (pl.fx or 0.5) * (b.halfX * 2) - b.halfX
-		local localZ = (pl.fz or 0.5) * (b.halfZ * 2) - b.halfZ
-		local wp = b.cframe:PointToWorldSpace(Vector3.new(localX, 0, localZ))
-		return wp.X, wp.Z
-	end
-	local x = b.minX + (pl.fx or 0.5) * (b.maxX - b.minX)
-	local z = b.minZ + (pl.fz or 0.5) * (b.maxZ - b.minZ)
-	return x, z
-end
-
 local function tooClose(pos, plantName)
-	local newR = Prog.getRadius(plantName or placing)
-	for _, pl in ipairs(state.plants or {}) do
-		local ex, ez = plantWorldXZ(pl)
-		if ex then
-			local existingR = Prog.getRadius(pl.plant)
-			local minDist = newR + existingR
-			local dx, dz = pos.X - ex, pos.Z - ez
-			if (dx * dx + dz * dz) < (minDist * minDist) then return true end
-		end
-	end
-	return false
+	local x, z = Plots.toPlot(state.garden, pos)
+	return Plots.tooClose(state.plants, x, z, Prog.getRadius(plantName), Prog.getRadius)
 end
-
 local function validSpot(pos)
 	return inBounds(pos) and not tooClose(pos, placing)
 end
+local function aimAt(x, y) -- where on the soil somebody points
+	if not state.garden then return end
+	local ray = camera:ScreenPointToRay(x, y) -- the mouse does not count the top bar
+	local down = ray.Direction.Y
+	local t = down < -0.02 and (Plots.GROUND + Plots.SOIL - ray.Origin.Y) / down
+	return t and t > 0 and t < 400 and ray.Origin + ray.Direction * t or nil
+end
 
+local placingSince = 0
 local function startPlacing(plantName)
-	if state.garden == nil or state.bounds == nil then
+	placingSince = os.clock()
+	if state.garden == nil then
 		dim.Visible = false
-		showInfoToast("Walk to any glowing garden gate & press [E] to claim a plot!")
+		showInfoToast("Claim a garden first!")
+		return
+	end
+	if not Plots.free(state.plants, state.rows, Prog.getRadius(plantName), Prog.getRadius, 0, 0) then
+		dim.Visible = false
+		showInfoToast(Plots.PRICES[state.rows + 1] and "No room for it! Expand your garden." or "Your garden is full!")
 		return
 	end
 	stopPlacing()
 	placing = plantName
 	local info = Prog.PLANTS[plantName] or {}
 	local r = Prog.getRadius(plantName)
-	local topY = (state.bounds and state.bounds.topY) or 3.5
 
 	ghost = Instance.new("Part")
 	ghost.Name = "PlantGhost"; ghost.Anchored = true; ghost.CanCollide = false; ghost.CanQuery = false
@@ -1437,8 +1072,7 @@ local function startPlacing(plantName)
 	ghostRing.Parent = workspace
 
 	for _, pl in ipairs(state.plants or {}) do
-		local ex, ez = plantWorldXZ(pl)
-		if ex then
+		if pl.s then
 			local er = Prog.getRadius(pl.plant)
 			local ring = Instance.new("Part")
 			ring.Name = "ExistingPlantRing"
@@ -1448,7 +1082,7 @@ local function startPlacing(plantName)
 			ring.Color = Color3.fromRGB(255, 190, 80)
 			ring.Material = Enum.Material.Neon
 			ring.Transparency = 0.65
-			ring.CFrame = CFrame.new(ex, topY + 0.08, ez) * CFrame.Angles(0, 0, math.rad(90))
+			ring.CFrame = CFrame.new(Plots.toWorld(state.garden, pl.s, pl.d) + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.rad(90))
 			ring.Parent = workspace
 			table.insert(existingRings, ring)
 		end
@@ -1456,23 +1090,18 @@ local function startPlacing(plantName)
 
 	spawnBoundaryFrame()
 
-	hint = Instance.new("ScreenGui"); hint.Name = "PlaceHint"; hint.IgnoreGuiInset = true; hint.Parent = pg
-	makeCartoonBanner(hint, "Click inside YOUR glowing Garden #" .. state.garden .. " border to plant " .. plantName .. "  (RMB / Esc cancels)")
+	hint = Instance.new("ScreenGui"); hint.Name = "PlaceHint"; hint.Enabled = player:GetAttribute("PipStep") ~= 3; hint.IgnoreGuiInset = true; hint.Parent = pg
+	makeCartoonBanner(hint, Keys.touch() and "Tap your garden to plant " .. plantName or "Plant " .. plantName .. " in your garden  (right click: cancel)")
 	dim.Visible = false
 end
 
-local function buildPlacementFilter()
-	local filter = { player.Character, ghost, ghostRing, fxFolder }
-	for _, r in ipairs(existingRings) do table.insert(filter, r) end
-	for _, s in ipairs(boundaryStrips) do table.insert(filter, s) end
-	return filter
-end
-
 -- Gentle RenderStepped pulse for glowing gate rings/beacons + placement ghost update
-local pulseTime = 0
+local pulseTime, pulseWait = 0, 0
 RunService.RenderStepped:Connect(function(dt)
 	pulseTime += dt
-	if #pulseRings > 0 or #pulseBeacons > 0 then
+	pulseWait += dt
+	if pulseWait > 0.045 and (#pulseRings > 0 or #pulseBeacons > 0) then -- a slow glow: about twenty steps a second look the same
+		pulseWait = 0
 		local wave = math.sin(pulseTime * 3.0)
 		for i = #pulseRings, 1, -1 do
 			local entry = pulseRings[i]
@@ -1493,57 +1122,56 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	if not placing or not ghost or not ghostRing then return end
-	local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-	local rp = RaycastParams.new()
-	rp.FilterDescendantsInstances = buildPlacementFilter()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, rp)
+	local hit = aimAt(mouse.X, mouse.Y)
 	if hit then
-		local ok = validSpot(hit.Position)
+		local ok = validSpot(hit)
 		local col = ok and (Prog.PLANTS[placing].color or Color3.fromRGB(120, 200, 120)) or Color3.fromRGB(220, 60, 60)
-		ghost.Position = hit.Position + Vector3.new(0, 1.2, 0)
+		ghost.Position = hit + Vector3.new(0, 1.2, 0)
 		ghost.Color = col
-		ghostRing.CFrame = CFrame.new(hit.Position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		ghostRing.CFrame = CFrame.new(hit + Vector3.new(0, 0.14, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		ghostRing.Color = col
 	end
 end)
 
-UIS.InputBegan:Connect(function(input, gpe)
-	if not placing then return end
-	if input.KeyCode == Enum.KeyCode.Escape or input.UserInputType == Enum.UserInputType.MouseButton2 then
-		stopPlacing()
-		return
-	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 and not gpe then
-		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-		local rp = RaycastParams.new()
-		rp.FilterDescendantsInstances = buildPlacementFilter()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, rp)
-		if hit and inBounds(hit.Position) then
-			if tooClose(hit.Position, placing) then
+local function plantAt(x, y)
+	do
+		local hit = aimAt(x, y)
+		if hit and inBounds(hit) then
+			if tooClose(hit, placing) then
 				if hint then
 					local lbl = hint:FindFirstChild("HintLabel", true)
 					if lbl then
-						lbl.Text = "Too close to another plant! Pick a spot slightly farther away."
+						lbl.Text = "Too close to another plant!"
 						lbl.TextColor3 = Color3.fromRGB(255, 165, 165)
 					end
 				end
 				return
 			end
-			local pos, pn = hit.Position, placing
+			local pos, pn = hit, placing
 			stopPlacing()
 			PlantSeed:FireServer(pn, pos.X, pos.Z)
 		elseif hit then
 			if hint then
 				local lbl = hint:FindFirstChild("HintLabel", true)
 				if lbl then
-					lbl.Text = "Click inside YOUR glowing fenced Garden #" .. tostring(state.garden) .. " soil bed!"
+					lbl.Text = (Keys.touch() and "Tap" or "Click") .. " on the soil in your garden!"
 					lbl.TextColor3 = P.GoldFace
 				end
 			end
 		end
 	end
+end
+UIS.InputBegan:Connect(function(input, gpe)
+	if not placing then return end
+	if input.KeyCode == Enum.KeyCode.Escape or input.UserInputType == Enum.UserInputType.MouseButton2 then
+		stopPlacing()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not gpe then
+		plantAt(mouse.X, mouse.Y)
+	end
+end)
+_G.StopPlacing = stopPlacing -- the red button on a phone (TouchClient)
+UIS.TouchTap:Connect(function(at, gpe) -- phones
+	if placing and not gpe and os.clock() - placingSince > 0.3 then plantAt(at[1].X, at[1].Y) end -- not with the tap on the PLANT button itself
 end)
 
 -- ============ Seed Vault Grid ============
@@ -1570,6 +1198,7 @@ local function buildGrid()
 			local cardLip = UI.darken(cardCol, 0.56)
 
 			local card = Instance.new("TextButton")
+			card.Name = "SeedCard"
 			card.LayoutOrder = order
 			card.BackgroundTransparency = 1
 			card.BorderSizePixel = 0
@@ -1676,7 +1305,7 @@ local function buildGrid()
 			card.MouseButton1Click:Connect(function()
 				if state.garden == nil then
 					dim.Visible = false
-					showInfoToast("Walk to any glowing garden gate & press [E] to claim a plot!")
+					showInfoToast("Claim a garden first!")
 				else
 					startPlacing(plantName)
 				end
@@ -1738,6 +1367,7 @@ end)
 
 -- ============ Claim Prompt State & Floating Top Guide Banner ============
 local claimHintGui
+local hintSeen = false
 updateClaimUI = function()
 	local gardens = getGardensFolder()
 	local haveGarden = state.garden ~= nil
@@ -1755,40 +1385,53 @@ updateClaimUI = function()
 		end
 	end
 
-	if haveGarden then
-		destroyActivePrompt()
+	if haveGarden and activePromptObj then -- the claiming is over, and a plant that just got water does not ask for more
+		local done = activePromptObj.Name == "ClaimPrompt"
+		if activePromptObj.Name == "WaterPrompt" then
+			for _, pl in ipairs(state.plants) do
+				if pl.id == activePromptObj:GetAttribute("PlantId") and (pl.wateredLeft or 0) > 5 then done = true end
+			end
+		end
+		if done then destroyActivePrompt() end
 	end
 
 	-- Show floating top banner whenever player has no garden yet and Seed Vault is closed
-	local showBanner = (not haveGarden) and (not dim.Visible)
+	local showBanner = (not haveGarden) and (not dim.Visible) and not player:GetAttribute("PipStep") -- Pip says it himself
 	if showBanner then
 		if not claimHintGui then
 			claimHintGui = Instance.new("ScreenGui")
 			claimHintGui.Name = "ClaimHint"
 			claimHintGui.IgnoreGuiInset = true
 			claimHintGui.ResetOnSpawn = false
-			claimHintGui.DisplayOrder = 40
+			claimHintGui.DisplayOrder = Keys.touch() and 3 or 40 -- on a phone the windows need that place
 			claimHintGui.Parent = pg
 
-			makeCartoonBanner(claimHintGui, "Walk to any glowing garden gate & press [E] to claim your plot!", {
-				width = 560,
-				height = 46,
-				topY = 18,
-			})
+			makeCartoonBanner(claimHintGui, Keys.touch() and "Tap a glowing garden sign to claim it" or "Press [E] at a glowing garden gate")
 		end
-		claimHintGui.Enabled = true
+		if not hintSeen then -- only for a moment, the signs themselves glow
+			hintSeen, claimHintGui.Enabled = true, true
+			task.delay(7, function() claimHintGui.Enabled = false end)
+		end
 	elseif claimHintGui then
 		claimHintGui.Enabled = false
 	end
 end
 
+player:GetAttributeChangedSignal("PipStep"):Connect(function() updateClaimUI() end)
+
+local Looks = require(RS:WaitForChild("PlantLooks"))
+local SoundService = game:GetService("SoundService")
+local function rgbDeep(c) -- white letters have to stay readable on it
+	local h, s = c:ToHSV()
+	return Color3.fromHSV(h, math.max(s, 0.7), 0.72)
+end
 GardenSync.OnClientEvent:Connect(function(data)
 	if not data or data.openPicker then return end
 	state.seeds = data.seeds or {}
 	state.pieces = data.pieces or {}
 	state.plants = data.plants or {}
 	state.garden = data.garden
-	state.bounds = data.bounds
+	state.rows = data.rows or 1
 	state.unlocked = data.unlocked or {}
 	state.claimedGardens = data.claimedGardens or {}
 	state.claimedOwners = data.claimedOwners or {}
@@ -1800,6 +1443,14 @@ GardenSync.OnClientEvent:Connect(function(data)
 	refreshWorldGateVisuals()
 	updateClaimUI()
 
+	if data.rare then -- the seed became something special
+		local r = data.rare
+		local gift = r.size and Looks.Size[r.size].text
+		_G.Say(Looks.title(r.size, r.shiny, r.plant) .. "!" .. (gift and " " .. gift or ""), r.shiny and rgbDeep(Looks.color(r.size, r.shiny)) or rgbDeep(Looks.Size[r.size].color), 4)
+		local s = Instance.new("Sound")
+		s.SoundId, s.Volume, s.PlaybackSpeed = "rbxassetid://9113520310", 0.5, r.shiny and 0.8 or 0.95
+		SoundService:PlayLocalSound(s)
+	end
 	if data.justClaimed then
 		showClaimToast(data.justClaimed)
 	end

@@ -5,9 +5,11 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Rules = require(RS:WaitForChild("RoseRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Combat = require(script.Parent:WaitForChild("RoseCombat"))
 local KiwiGuard = require(script.Parent:WaitForChild("KiwiGuard")) -- circling kiwis stop projectiles
 local PetalWaltz = RS:WaitForChild("Abilities"):WaitForChild("PetalWaltz")
+local function hurt(e, player, amount) return Combat.hurt(e, player, amount * Up.dmg(player, "petal_waltz")) end
 local W = Rules.WALTZ
 local V3 = Vector3.new
 local UP, FLAT = V3(0, 1, 0), V3(1, 0, 1)
@@ -104,9 +106,10 @@ end
 local function plant(player, st, char, pos, armed)
 	local params = world(player, char)
 	pos = V3(pos.X, ground(pos, params) or pos.Y, pos.Z)
-	open(player, st, { char = char, pos = pos, armed = armed }, W.blossom)
-	Combat.tell("blossom", char, pos, W.blossom)
-	PetalWaltz:FireClient(player, "Blossom", pos, W.blossom)
+	local long = W.blossom * Up.sp(player, "petal_waltz")
+	open(player, st, { char = char, pos = pos, armed = armed }, long)
+	Combat.tell("blossom", char, pos, long)
+	PetalWaltz:FireClient(player, "Blossom", pos, long)
 end
 local function throw(player, st, target, dir)
 	local char, root = Combat.living(player)
@@ -114,7 +117,7 @@ local function throw(player, st, target, dir)
 	if not Combat.vector(target) then target = nil end
 	dir = Rules.flat(Combat.vector(dir) and dir or target and target - root.Position or root.CFrame.LookVector)
 	local now = tick()
-	st.ends, st.air = now + W.cooldown, true
+	st.ends, st.air = now + W.cooldown * Up.cd(player, "petal_waltz"), true
 	local from = root.Position + dir * 2.2 + UP
 	if target then -- up or down a little
 		local d = target - from
@@ -126,12 +129,13 @@ local function throw(player, st, target, dir)
 		hit = function(e, pos)
 			st.air = nil
 			if player.Character ~= char then return end
-			local hurt = Combat.hurt(e, player, W.damage)
+			local alive = hurt(e, player, W.damage)
 			Combat.tell("land", char, pos, e.model)
-			if not hurt or e.hum.Health <= 0 then return plant(player, st, char, pos, now + W.arm) end
-			open(player, st, { model = e.model, root = e.root, hum = e.hum, char = char, armed = now + W.arm }, W.mark)
-			Combat.tell("mark", char, e.model, W.mark)
-			PetalWaltz:FireClient(player, "Marked", e.model, W.mark)
+			if not alive or e.hum.Health <= 0 then return plant(player, st, char, pos, now + W.arm) end
+			local long = W.mark * Up.sp(player, "petal_waltz")
+			open(player, st, { model = e.model, root = e.root, hum = e.hum, char = char, armed = now + W.arm }, long)
+			Combat.tell("mark", char, e.model, long)
+			PetalWaltz:FireClient(player, "Marked", e.model, long)
 		end,
 		miss = function(pos)
 			st.air = nil
@@ -146,7 +150,7 @@ local clinging = {} -- [model] = stop
 local function bloom(player, char, st, pos, drop)
 	local damage = drop >= W.heavy and W.bloomHeavy or W.bloom
 	Combat.tell("bloom", pos)
-	for _, e in ipairs(Combat.round(player, char, pos, W.bloomRadius, 12)) do Combat.hurt(e, player, damage) end
+	for _, e in ipairs(Combat.round(player, char, pos, W.bloomRadius, 12)) do hurt(e, player, damage) end
 	st.ends -= W.refund
 	if player.Parent then PetalWaltz:FireClient(player, "Refund", left(st)) end
 end
@@ -205,11 +209,11 @@ local function blink(player, st)
 	if win.model then
 		cling(player, char, st, win) -- before the cut, which does not count yet
 		for _, e in ipairs(Combat.round(player, char, pos, W.stepRadius, 10)) do
-			if Combat.hurt(e, player, W.stepDamage) then models[#models + 1] = e.model end
+			if hurt(e, player, W.stepDamage) then models[#models + 1] = e.model end
 		end
 	else
 		for _, e in ipairs(Combat.round(player, char, pos, W.stormRadius, 10)) do
-			if Combat.hurt(e, player, W.storm) then
+			if hurt(e, player, W.storm) then
 				models[#models + 1] = e.model
 				if not e.root.Anchored and not e.model:GetAttribute("IsBoss") then e.root.AssemblyLinearVelocity = Rules.flat(e.root.Position - pos, dest.LookVector) * 14 + UP * 22 end
 			end
@@ -231,7 +235,7 @@ _G.PetalWaltzAPI = {
 		local dir = d.Magnitude > 0.1 and d.Unit or root.CFrame.LookVector
 		Combat.tell("throw", clone.model, from, dir, true)
 		fly({ player = player, char = player.Character, from = from, dir = dir, who = player.Character,
-			hit = function(e, pos) Combat.hurt(e, player, W.shadow) Combat.tell("land", clone.model, pos, e.model, true) end,
+			hit = function(e, pos) hurt(e, player, W.shadow) Combat.tell("land", clone.model, pos, e.model, true) end,
 			miss = function(pos) Combat.tell("land", clone.model, pos, nil, true) end,
 		})
 	end,
@@ -241,7 +245,7 @@ _G.PetalWaltzAPI = {
 		local pos, models = root.Position, {}
 		Combat.tell("storm", clone.model, true)
 		for _, e in ipairs(Combat.round(player, player.Character, pos, W.stormRadius, 10)) do
-			if Combat.hurt(e, player, W.shadowStorm) then
+			if hurt(e, player, W.shadowStorm) then
 				models[#models + 1] = e.model
 				if not e.root.Anchored and not e.model:GetAttribute("IsBoss") then e.root.AssemblyLinearVelocity = Rules.flat(e.root.Position - pos) * 10 + UP * 16 end
 			end

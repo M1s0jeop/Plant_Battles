@@ -6,6 +6,7 @@ local Debris = game:GetService("Debris")
 local Rules = require(RS:WaitForChild("TomatoRules"))
 local Ground = require(RS:WaitForChild("CocoRules")).ground
 local Combat = require(script.Parent:WaitForChild("TomatoCombat"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local KetchupSlick = RS:WaitForChild("Abilities"):WaitForChild("KetchupSlick")
 local SLICK = Rules.SLICK
 local V3 = Vector3.new
@@ -36,20 +37,21 @@ local function slick(owner, body, root, shadow)
 	end
 	if #heights < 2 then return end
 	local S = { start = start, dir = dir, right = V3(-dir.Z, 0, dir.X), heights = heights }
-	Combat.tell("slick", body, start, dir, heights, shadow)
+	local speed, time = SLICK.speed * Up.dmg(owner, "ketchup_slick"), SLICK.time * Up.sp(owner, "ketchup_slick")
+	Combat.tell("slick", body, start, dir, heights, shadow, time)
 
 	local born, next, was = os.clock(), {}, nil
 	local char = owner.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local function walk() -- back to the old speed, unless somebody else has changed it
-		if was and hum.Parent and hum.WalkSpeed == SLICK.speed then hum.WalkSpeed = was end
+		if was and hum.Parent and hum.WalkSpeed == speed then hum.WalkSpeed = was end
 		was = nil
 	end
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
 		local now = os.clock()
 		local t = now - born
-		if t > SLICK.time or not owner.Parent then
+		if t > time or not owner.Parent then
 			conn:Disconnect()
 			if hum then walk() end
 			return
@@ -57,10 +59,10 @@ local function slick(owner, body, root, shadow)
 		if not shadow and hum and root.Parent then
 			local on = hum.Health > 0 and Rules.isOn(S, root.Position, t)
 			if not on then walk()
-			elseif not was and hum.WalkSpeed >= 16 and hum.WalkSpeed < SLICK.speed and not Combat.busy(char, root) then -- not while something holds you back
+			elseif not was and hum.WalkSpeed >= 16 and hum.WalkSpeed < speed and not Combat.busy(char, root) then -- not while something holds you back
 				was = hum.WalkSpeed
-				hum.WalkSpeed = SLICK.speed
-			elseif was and hum.WalkSpeed ~= SLICK.speed then was = nil end
+				hum.WalkSpeed = speed
+			elseif was and hum.WalkSpeed ~= speed then was = nil end
 		end
 		for _, e in ipairs(Combat.targets(owner, char)) do
 			if now >= (next[e.model] or 0) and not e.root.Anchored and Rules.isOn(S, e.root.Position, t) then
@@ -80,7 +82,7 @@ _G.TomatoAPI.slick = slick
 
 KetchupSlick.OnServerEvent:Connect(function(player)
 	local now = os.clock()
-	if now - (lastUsed[player] or -99) < SLICK.cooldown - 0.1 then return end
+	if now - (lastUsed[player] or -99) < SLICK.cooldown * Up.cd(player, "ketchup_slick") - 0.1 then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

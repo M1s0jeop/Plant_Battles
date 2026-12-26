@@ -17,6 +17,15 @@ local function wave(pos, color, from, to, dur, glow)
 	local d = FX.disc("ring", CFrame.new(pos + V3(0, 0.3, 0)), from, color, { glow = glow or 3 })
 	FX.run(dur, function(k) d.set(from + (to - from) * FX.out(k), k ^ 1.5) end, d.kill)
 end
+local function readier(list) -- many vines at once would be a hitch: call it every frame, and it makes the next few of them ready before they grow
+	local i = 0
+	return function(count)
+		while count > 0 and list[i + 1] do
+			i += 1
+			if not list[i].built then list[i]:build() count -= 1 end
+		end
+	end
+end
 local function flatDir(d, other)
 	d *= FLAT
 	return d.Magnitude > 0.05 and d.Unit or other or V3(0, 0, -1)
@@ -72,7 +81,7 @@ local function mound(pos, size, life, look)
 	FX.run(life, function(k, t)
 		local s = size * FX.out(math.min(1, t / 0.18)) * (1 - FX.smooth((t - life + 0.5) / 0.5))
 		V.put(q, cf, V3(s, s * 0.8, s) + V3(0.02, 0.02, 0.02))
-	end, function() q.p:Destroy() end)
+	end, function() V.drop(q) end)
 end
 
 ------------------------------------------------------------ 1. VINE GRAPPLE
@@ -333,10 +342,10 @@ function M.grapple(char, target, o)
 		if caught then caught.stop() end
 		main:kill() wrap:kill() sleeve:kill()
 		if coil then coil:kill() end
-		if bow then bow.p:Destroy() end
+		if bow then V.drop(bow) end
 		for _, r in ipairs(roots) do r.v:kill() end
-		bud.p:Destroy()
-		for _, q in ipairs(claws) do q.p:Destroy() end
+		V.drop(bud)
+		for _, q in ipairs(claws) do V.drop(q) end
 	end)
 	return L
 end
@@ -362,7 +371,7 @@ function M.cage(o)
 	if far(center, 420) then return end
 	local step, rise = o.quick and 0.02 or STEP, o.quick and 0.35 or RISE
 	local formed = o.quick and 0.75 or BARS * STEP + RISE
-	local ending = o.quick and LIFE or formed + LIFE
+	local ending = o.quick and LIFE or formed + (o.life or LIFE)
 	local late = clamp(V.now() - o.start, 0, 1.5)
 	local bars, braids = {}, {}
 	local shown = not far(center, 190)
@@ -372,10 +381,17 @@ function M.cage(o)
 		local p = center + out * RADIUS
 		local g = V.ground(p) or p
 		bars[i] = { a = a, out = out, along = V3(-out.Z, 0, out.X), y = g.Y - center.Y, at = (i - 1) * step, ph = rand() * 6, kick = 0, vel = 0, flash = 0, twist = i % 2 == 0 and 1 or -1, reach = 0.9 + rand() * 0.16,
-			v = V.vine({ n = 14, r = 0.64 + rand() * 0.18, tip = 0.26, look = look, leaves = shown and 4 or 0, leaf = 1.9, thorns = shown and 4 or 0, thorn = 1.15, flowers = shown and i % 3 == 0 and 2 or 0, flower = 1.2, cane = 0.62 }) }
-		if i % 2 == 0 and shown then bars[i].w = V.vine({ n = 13, r = 0.2, tip = 0.5, look = look, leaves = 2, leaf = 1.1, lights = 7, thorn = 0.62 }) bars[i].w:tint(look.tip, 0.5) end
+			v = V.vine({ lazy = true, n = 14, r = 0.64 + rand() * 0.18, tip = 0.26, look = look, leaves = shown and 4 or 0, leaf = 1.9, thorns = shown and 4 or 0, thorn = 1.15, flowers = shown and i % 3 == 0 and 2 or 0, flower = 1.2, cane = 0.62 }) }
+		if i % 2 == 0 and shown then bars[i].w = V.vine({ lazy = true, n = 13, r = 0.2, tip = 0.5, look = look, leaves = 2, leaf = 1.1, lights = 7, thorn = 0.62 }) bars[i].w:tint(look.tip, 0.5) end
 	end
-	for i = 1, 2 do braids[i] = V.vine({ n = 72, r = 0.34 - i * 0.03, tip = 0.8, look = look, leaves = shown and 11 or 0, leaf = 1.5, flowers = shown and (look.xmas and 14 or 5) or 0, flower = look.xmas and 1.35 or 1, leafFrom = 0.04, lights = shown and 16 or 0, thorn = 0.7 }) end
+	for i = 1, 2 do braids[i] = V.vine({ lazy = true, n = 72, r = 0.34 - i * 0.03, tip = 0.8, look = look, leaves = shown and 11 or 0, leaf = 1.5, flowers = shown and (look.xmas and 14 or 5) or 0, flower = look.xmas and 1.35 or 1, leafFrom = 0.04, lights = shown and 16 or 0, thorn = 0.7 }) end
+	local order = {}
+	for i, b in ipairs(bars) do
+		if i == 6 or i == 7 then order[#order + 1] = braids[i - 5] end
+		order[#order + 1] = b.v
+		if b.w then order[#order + 1] = b.w end
+	end
+	local ready = readier(order)
 	local snow = look.xmas and { V.snowfall(center, RADIUS - 1, 15, ending - late, 30), FX.disc("snowdisc", CFrame.new(center + V3(0, 0.14, 0)), 1, nil, { glow = 1.5, fade = 1 }) }
 	local crown = V.bloom(look)
 	local top = center + V3(0, 17.3, 0)
@@ -411,6 +427,7 @@ function M.cage(o)
 	local lastHit, opened, ended, frame = {}, false, false, 0
 	FX.run(ending + 1.4 - late, function(_, t0, dt)
 		local t = t0 + late
+		ready(1)
 		if far(center, 420) and t > formed and t < ending then return end
 		local wither = t > ending and (t - ending) or 0
 		frame += 1
@@ -529,20 +546,25 @@ function M.strike(C, pos, look)
 	FX.sound("creak2", at, 0.6, 1.3)
 	FX.shake(0.3, at)
 end
-local found = {}
+local found, bodies, lookedAt = {}, {}, -1 -- bodies: everybody there is, looked up a few times a second
 function M.victims(center, radius, attribute) -- whoever is inside and marked by the server
-	table.clear(found)
-	local function look(where)
-		for _, m in ipairs(where:GetChildren()) do
-			if m:IsA("Model") and m:GetAttribute(attribute) then
-				local r = m:FindFirstChild("HumanoidRootPart")
-				if r and ((r.Position - center) * FLAT).Magnitude < radius then found[#found + 1] = { model = m, root = r } end
+	if os.clock() - lookedAt > 0.12 then
+		lookedAt = os.clock()
+		table.clear(bodies)
+		local function look(where)
+			for _, m in ipairs(where:GetChildren()) do
+				local r = m:IsA("Model") and m:FindFirstChild("HumanoidRootPart")
+				if r then bodies[#bodies + 1] = { model = m, root = r } end
 			end
 		end
+		look(workspace)
+		local mobs = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("ActiveMobs")
+		if mobs then look(mobs) end
 	end
-	look(workspace)
-	local mobs = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("ActiveMobs")
-	if mobs then look(mobs) end
+	table.clear(found)
+	for _, m in ipairs(bodies) do
+		if m.model.Parent and m.model:GetAttribute(attribute) and ((m.root.Position - center) * FLAT).Magnitude < radius then found[#found + 1] = m end
+	end
 	return found
 end
 
@@ -551,6 +573,7 @@ local REACH, HOLD, DOWN = 16, 7, 0.235 -- DOWN: when the fists land
 function M.thicketPose(char) V.pose(char, SLAM) M.leapt = os.clock() end
 -- o = { center (on the ground), start (server time), shadow, wait = time until the fists land }
 function M.thicket(o)
+	local HOLD = o.hold or HOLD
 	local center, look = o.center, lookOf(o)
 	if far(center, 420) then return end
 	local late = clamp(V.now() - o.start, 0, 1)
@@ -570,20 +593,24 @@ function M.thicket(o)
 		local a = i / 9 * 2 * pi + r01() * 0.4
 		local len = REACH - 1.5 + r01() * 1.5
 		local mid, e = spot(a + 0.12, len * 0.5), spot(a, len)
-		list[#list + 1] = { kind = 1, at = down, time = 0.4, r = len, ph = r01() * 6, a = center, m = mid, b = e, side = V3(-sin(a), 0, cos(a)), v = V.vine({ n = 12, r = 0.5, tip = 0.4, look = look, leaves = near and 3 or 0, leaf = 1.2, thorns = near and 4 or 0, lights = near and 9 or 0, thorn = 0.9 }) }
+		list[#list + 1] = { kind = 1, at = down, time = 0.4, r = len, ph = r01() * 6, a = center, m = mid, b = e, side = V3(-sin(a), 0, cos(a)), v = V.vine({ lazy = true, n = 12, r = 0.5, tip = 0.4, look = look, leaves = near and 3 or 0, leaf = 1.2, thorns = near and 4 or 0, lights = near and 9 or 0, thorn = 0.9 }) }
 	end
 	-- big curling tentacles
 	for i = 1, 9 do
 		local r = 8.6 + (i % 3) * 2.3 + r01() * 1.2
 		local a = i * 2.399 + r01() * 0.5
-		list[#list + 1] = { kind = 2, at = erupt(r), time = 0.5, r = r, ph = r01() * 6, p = spot(a, r), h = 4.2 + r01() * 2.6, out = V3(cos(a), 0, sin(a)), side = V3(-sin(a), 0, cos(a)) * (r01() < 0.5 and 1 or -1), lean = Vector3.zero, v = V.vine({ n = 20, r = 0.56 + r01() * 0.14, tip = 0.14, look = look, leaves = near and 5 or 0, leaf = 1.6, bitsTo = 0.52, thorns = near and 4 or 0, thorn = 0.95, flowers = near and 1 or 0, flower = 1.3, cane = 0.8 }) }
+		list[#list + 1] = { kind = 2, at = erupt(r), time = 0.5, r = r, ph = r01() * 6, p = spot(a, r), h = 4.2 + r01() * 2.6, out = V3(cos(a), 0, sin(a)), side = V3(-sin(a), 0, cos(a)) * (r01() < 0.5 and 1 or -1), lean = Vector3.zero, v = V.vine({ lazy = true, n = 20, r = 0.56 + r01() * 0.14, tip = 0.14, look = look, leaves = near and 5 or 0, leaf = 1.6, bitsTo = 0.52, thorns = near and 4 or 0, thorn = 0.95, flowers = near and 1 or 0, flower = 1.3, cane = 0.8 }) }
 	end
 	-- thorny shoots between them
 	for i = 1, 17 do
 		local r = math.sqrt(r01()) * (REACH - 3.4) + 2.8
 		local a = i * 2.399 + 1.1 + r01() * 0.4
-		list[#list + 1] = { kind = 3, at = erupt(r) + 0.04 + r01() * 0.08, time = 0.32, r = r, ph = r01() * 6, p = spot(a, r), h = (2 + r01() * 2) * (look.xmas and 1.35 or 1), out = V3(cos(a), 0, sin(a)), side = V3(-sin(a), 0, cos(a)) * (r01() < 0.5 and 1 or -1), lean = Vector3.zero, v = V.vine({ n = 9, r = (0.27 + r01() * 0.1) * (look.xmas and 3.6 or 1), tree = 0.7, lights = near and 7 or 0, tip = 0.2, bitsTo = 0.55, look = look, leaves = near and 2 or 0, leaf = 1.1, leafFrom = 0.05, thorns = near and 2 or 0, thorn = 0.6, flowers = near and i % 4 == 0 and 1 or 0, flower = 1.1 }) }
+		list[#list + 1] = { kind = 3, at = erupt(r) + 0.04 + r01() * 0.08, time = 0.32, r = r, ph = r01() * 6, p = spot(a, r), h = (2 + r01() * 2) * (look.xmas and 1.35 or 1), out = V3(cos(a), 0, sin(a)), side = V3(-sin(a), 0, cos(a)) * (r01() < 0.5 and 1 or -1), lean = Vector3.zero, v = V.vine({ lazy = true, n = 9, r = (0.27 + r01() * 0.1) * (look.xmas and 3.6 or 1), tree = 0.7, lights = near and 7 or 0, tip = 0.2, bitsTo = 0.55, look = look, leaves = near and 2 or 0, leaf = 1.1, leafFrom = 0.05, thorns = near and 2 or 0, thorn = 0.6, flowers = near and i % 4 == 0 and 1 or 0, flower = 1.1 }) }
 	end
+	local order = table.clone(list)
+	table.sort(order, function(a, b) return a.at < b.at end)
+	for i, w in ipairs(order) do order[i] = w.v end
+	local ready = readier(order)
 	local rim, rim2, frost
 	local struck, held = false, {}
 	local total = HOLD + 0.8
@@ -591,6 +618,7 @@ function M.thicket(o)
 		local t = t0 + late
 		local clock = os.clock()
 		frame += 1
+		ready(2)
 		if t >= down and not struck then
 			struck = true
 			FX.sound("boom2", center, 0.55, 1.3)

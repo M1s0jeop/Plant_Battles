@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("KiwiRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Guard = require(script.Parent:WaitForChild("KiwiGuard"))
 local Abilities = RS:WaitForChild("Abilities")
 local KiwiToss, KiwiFX = Abilities:WaitForChild("KiwiToss"), Abilities:WaitForChild("KiwiFX")
@@ -69,8 +70,9 @@ local function gone(B)
 		B.model:Destroy()
 	end
 	if not B.shadow and B.thrower.Parent then
-		readyAt[B.thrower] = os.clock() + Rules.BALL_COOLDOWN
-		B.thrower:SetAttribute("KiwiBallReady", workspace:GetServerTimeNow() + Rules.BALL_COOLDOWN)
+		local wait = Rules.BALL_COOLDOWN * Up.cd(B.thrower, "kiwi_toss")
+		readyAt[B.thrower] = os.clock() + wait
+		B.thrower:SetAttribute("KiwiBallReady", workspace:GetServerTimeNow() + wait)
 		B.thrower:SetAttribute("KiwiBall", nil)
 	end
 end
@@ -79,7 +81,7 @@ end
 local function hurt(e, p, amount)
 	e.model:SetAttribute("LastHitByUserId", p.UserId)
 	e.model:SetAttribute("LastHitAt", tick())
-	e.hum:TakeDamage(amount)
+	e.hum:TakeDamage(amount * Up.dmg(p, "kiwi_toss"))
 end
 local function shove(e, dir, speed, up)
 	if e.model:GetAttribute("IsBoss") or e.root.Anchored or held(e.model) then return end
@@ -154,7 +156,7 @@ local function kick(B, p, dir, o) -- o: juice, loads, speed, up, cannon, idle (n
 	B.charges = math.min(Rules.BALL_CHARGES, B.charges + (o.loads or 1))
 	B.juice = o.juice or B.juice
 	S.slick = B.juice == "Slick"
-	if not o.idle then B.ends = math.min(B.born + Rules.BALL_MAX_LIFE, B.ends + Rules.BALL_HIT_LIFE) end
+	if not o.idle then B.ends = math.min(B.born + Rules.BALL_MAX_LIFE * Up.sp(B.thrower, "kiwi_toss"), B.ends + Rules.BALL_HIT_LIFE) end
 	table.clear(B.hits)
 	local speed = Rules.ballSpeed(B.charges) * (o.speed or 1) * (S.slick and Rules.SLICK_SPEED or 1)
 	local up = o.up or (B.juice == "Heavy" and 30 or B.juice == "Thorn" and 7 or 15)
@@ -195,7 +197,7 @@ end
 
 ------------------------------------------------------------ from the throw to the big ball
 local function swell(B)
-	B.stage, B.born, B.ends = "live", os.clock(), os.clock() + (B.shadow and Rules.BALL_LIFE * 0.6 or Rules.BALL_LIFE)
+	B.stage, B.born, B.ends = "live", os.clock(), os.clock() + Up.sp(B.thrower, "kiwi_toss") * (B.shadow and Rules.BALL_LIFE * 0.6 or Rules.BALL_LIFE)
 	B.S.vel *= V3(0.4, 0, 0.4)
 	B.S.vel += V3(0, 12, 0)
 	local m, r, h = Instance.new("Model"), Instance.new("Part"), Instance.new("Humanoid")

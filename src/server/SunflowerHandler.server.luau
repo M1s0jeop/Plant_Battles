@@ -7,6 +7,7 @@ local RS = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CombatTargets = require(RS:WaitForChild("CombatTargets"))
 local Rules = require(RS:WaitForChild("SunRules"))
+local Up = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"))
 local Path = require(RS:WaitForChild("BananaPath"))
 local Abilities = RS:WaitForChild("Abilities")
 local SunFX = Abilities:WaitForChild("SunFX")
@@ -78,7 +79,7 @@ local function finish(S)
 		if S.onEnd then S.onEnd() end
 		return
 	end
-	ready[S.owner] = os.clock() + Rules.BEAM_COOLDOWN
+	ready[S.owner] = os.clock() + Rules.BEAM_COOLDOWN * Up.cd(S.owner, "sunflower_beam")
 	local char, hum = S.char, S.hum
 	if not char.Parent then return end
 	char:SetAttribute("SunForm", nil)
@@ -109,7 +110,7 @@ local function step(S, dt)
 	if e and e.model.Parent and e.hum.Health > 0 then
 		local d = (e.root.Position - S.root.Position).Magnitude
 		local cap = Rules.heatCap(d)
-		if S.heat > cap then S.heat = math.max(cap, S.heat - 0.9 * dt) else S.heat = math.min(cap, S.heat + Rules.focusRate(d) * dt) end
+		if S.heat > cap then S.heat = math.max(cap, S.heat - 0.9 * dt) else S.heat = math.min(cap, S.heat + Rules.focusRate(d) * S.focus * dt) end
 		S.lost = now + Rules.grace(d)
 		S.owed += Rules.dps(S.heat, e.hum.MaxHealth) * S.power1 * dt
 		if now >= S.tickAt and S.owed >= 1 then
@@ -155,7 +156,7 @@ local function direction(v) return typeof(v) == "Vector3" and v == v and v.Magni
 local function grow(o)
 	local S = {
 		owner = o.owner, char = o.char, body = o.body, root = o.root, hum = o.hum, shadow = o.shadow, onEnd = o.onEnd,
-		born = os.clock(), time = Rules.BEAM_TIME, power1 = o.shadow and 0.5 or 1, spot = o.root.Position, power = o.hum and o.hum.JumpPower, height = o.hum and o.hum.JumpHeight,
+		born = os.clock(), time = Rules.BEAM_TIME, power1 = (o.shadow and 0.5 or 1) * Up.dmg(o.owner, "sunflower_beam"), focus = Up.sp(o.owner, "sunflower_beam"), spot = o.root.Position, power = o.hum and o.hum.JumpPower, height = o.hum and o.hum.JumpHeight,
 		aim = o.root.CFrame.LookVector, heat = 0, owed = 0, lost = 0, scanAt = 0, tickAt = 0, sendAt = 0, slowed = {},
 	}
 	if towers[S.body] then finish(towers[S.body]) end
